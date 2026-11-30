@@ -1,5 +1,6 @@
 "use client";
 import { format } from "date-fns";
+import { SlidersHorizontal } from "@phosphor-icons/react";
 import { useState, useSyncExternalStore } from "react";
 import { Panels, type Panel } from "@/components/shell/Panels";
 import { Modal } from "@/components/ui/modal";
@@ -34,7 +35,20 @@ export function Home() {
     ...bottom.map((b) => ({ ...b, className: `${span} lg:row-span-2` })),
   ];
   return (
-    <PageFrame title="Today" subtitle={dateStr || "Make it count."}>
+    <PageFrame
+      title="Today"
+      subtitle={dateStr || "Make it count."}
+      actions={
+        <button
+          type="button"
+          onClick={() => setPicker(true)}
+          className="chip !min-h-8 !px-3 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
+        >
+          <SlidersHorizontal size={14} weight="bold" />
+          <span>Widgets</span>
+        </button>
+      }
+    >
       <Panels className="sm:grid-cols-2 sm:grid-rows-3 lg:grid-cols-12 lg:grid-rows-6" panels={panels} />
       <Modal open={picker} onClose={() => setPicker(false)} title="Dashboard widgets">
         <div className="flex flex-col gap-2">

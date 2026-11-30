@@ -3,11 +3,11 @@ import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import NumberFlow from "@number-flow/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { ArrowUpRight, Cards, Check, Fire, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
+import { ArrowUpRight, Cards, Check, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
 import { differenceInCalendarDays, parseISO, subDays, format } from "date-fns";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { CurvedCorner, StickerCard } from "@/components/shapes";
+import { CurvedCorner } from "@/components/shapes";
 import { BentoCard } from "@/components/shell/BentoCard";
 import { DeferredMount } from "@/components/ui/DeferredMount";
 import { HeroCard } from "@/components/ui/design-primitives";
@@ -19,7 +19,7 @@ import { StrobiFace } from "@/features/strobi/StrobiFace";
 import { db } from "@/core/db";
 import { emit } from "@/core/events";
 import { examsRepo, flashcardsRepo, habitsRepo, notesRepo, tasksRepo } from "@/core/repos";
-import { updateSettings, useGame, useSettings } from "@/core/settings";
+import { updateSettings, useSettings } from "@/core/settings";
 import { useRows } from "@/features/shared/hooks";
 import { RadialTimer } from "@/features/timer/RadialTimer";
 import { useTimer } from "@/features/timer/useTimer";
@@ -94,9 +94,8 @@ export function ExamTile() {
   );
 }
 
-export function FlowStation({ hidden, onPicker }: { hidden: string[]; onPicker: () => void }) {
+export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => void }) {
   const t = useTimer();
-  const g = useGame();
   const s = useSettings();
   const today = todayKey();
   const logs = useLiveQuery(() => db.studyLogs.where("date").equals(today).toArray(), [today], []);
@@ -113,19 +112,11 @@ export function FlowStation({ hidden, onPicker }: { hidden: string[]; onPicker: 
       title="Flow Station"
       subtitle="Pick a block, press start. XP lands when it ends."
       action={
-        <div className="flex items-center gap-2 pr-12">
-          {!hidden.includes("streak") && (
-            <StickerCard className="hidden sm:flex items-center gap-1.5 py-1 px-2.5 text-xs rotate-2 bg-surface text-fg">
-              <Fire size={16} weight="fill" className="text-[var(--domain-quests-fill)]" />
-              <span className="font-bold num"><NumberFlow value={g.streak} />d streak</span>
-            </StickerCard>
-          )}
-          <CurvedCorner>
-            <Link href="/timer" aria-label="Open focus page" className="grid size-8 place-items-center rounded-full bg-surface-inverse text-on-inverse transition hover:scale-105">
-              <ArrowUpRight size={16} weight="bold" />
-            </Link>
-          </CurvedCorner>
-        </div>
+        <CurvedCorner>
+          <Link href="/timer" aria-label="Open focus page" className="grid size-8 place-items-center rounded-full bg-surface-inverse text-on-inverse transition-transform duration-150 ease-out hover:scale-105">
+            <ArrowUpRight size={16} weight="bold" />
+          </Link>
+        </CurvedCorner>
       }
       className="h-full gap-2"
     >
@@ -141,7 +132,7 @@ export function FlowStation({ hidden, onPicker }: { hidden: string[]; onPicker: 
             />
           </div>
           <button
-            className="btn btn-lime px-7 py-2 text-sm sm:text-base font-bold shadow-sm transition hover:scale-105 active:scale-95 shrink-0"
+            className="btn btn-lime px-7 py-2 text-sm sm:text-base font-bold shadow-sm transition-transform duration-150 ease-out hover:scale-105 active:scale-95 shrink-0"
             onClick={t.running ? t.pause : t.start}
           >
             {t.running ? <><Pause size={18} weight="fill" /> Pause</> : <><Play size={18} weight="fill" /> Start</>}
@@ -149,27 +140,17 @@ export function FlowStation({ hidden, onPicker }: { hidden: string[]; onPicker: 
         </div>
 
         {/* Right column inside hero: Presets + Chest + Exam */}
-        <div className="flex flex-col items-center sm:items-end justify-center gap-2.5 shrink-0">
+        <div className="flex flex-col items-center sm:items-end justify-center gap-3 shrink-0">
           <div className="inline-flex rounded-full border-[1.5px] border-border-strong bg-surface p-1 shadow-2xs">
-            <button className={`rounded-full px-3.5 py-1 text-xs font-bold transition ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
-            <button className={`rounded-full px-3.5 py-1 text-xs font-bold transition ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
-            <button className={`rounded-full px-3.5 py-1 text-xs font-bold transition ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
+            <button className={`rounded-full px-3.5 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
+            <button className={`rounded-full px-3.5 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
+            <button className={`rounded-full px-3.5 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2">
-            {!hidden.includes("chest") && <ChestTile />}
-            <button
-              onClick={onPicker}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-line bg-soft px-3 py-1.5 text-xs font-bold text-muted hover:text-fg transition"
-              aria-label="Customize widgets"
-            >
-              <Plus size={13} weight="bold" /> Widgets
-            </button>
-          </div>
-
+          {!hidden.includes("chest") && <ChestTile />}
           {!hidden.includes("exam") && <ExamTile />}
-          <div className="w-full max-w-52 rounded-2xl border border-line/40 bg-surface/80 px-3 py-2">
-            <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+          <div className="w-full max-w-52 pt-1">
+            <div className="flex items-center justify-between text-[13px] font-bold mb-1.5">
               <span className="text-muted">Today&apos;s goal</span>
               <span className="num text-fg"><NumberFlow value={todayMin} />/{s.focusGoalMin}m</span>
             </div>
@@ -202,7 +183,7 @@ export function QuestsCard() {
     <BentoCard
       title={`Quests (${active.length})`}
       action={<Segmented value={tab} onChange={setTab} options={[{ value: "active", label: "Active" }, { value: "daily", label: "Daily" }]} />}
-      className="h-full gap-2 surface-inverse"
+      className="h-full gap-2"
     >
       <div className="flex h-full min-h-0 flex-1 flex-col gap-2">
 
@@ -224,26 +205,23 @@ export function QuestsCard() {
                     <button
                       key={t.id}
                       onClick={() => void tasksRepo.update(t.id, { status: "done", completedAt: Date.now() }).then(() => emit("task.completed", { priority: t.priority, title: t.title }))}
-                      className="flex flex-col gap-2 rounded-[22px] border border-border-strong/50 p-3 text-left text-on-primary transition hover:-translate-y-0.5 active:scale-[0.98]"
+                      className="flex flex-col gap-2 rounded-[22px] border border-border-strong/40 p-3.5 text-left text-on-primary transition-transform duration-150 ease-out hover:-translate-y-0.5 active:scale-[0.98]"
                       style={{ background: CARD_FILL[t.priority] ?? "var(--domain-quests-fill)" }}
                       aria-label={`Complete ${t.title}`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
-                          <span className="inline-flex items-center gap-1 rounded-full bg-black/80 px-2 py-0.5 text-[10px] font-bold text-white">
-                            <span className="size-1.5 rounded-full bg-primary" />
-                            {t.status === "doing" ? "In progress" : t.priority}
-                          </span>
-                          <p className="mt-1 truncate text-sm font-extrabold leading-tight">{t.title}</p>
+                          <p className="truncate text-sm font-extrabold leading-snug">{t.title}</p>
+                          <p className="mt-0.5 truncate text-[13px] font-semibold opacity-75">
+                            {t.status === "doing" ? "In progress" : t.priority.charAt(0).toUpperCase() + t.priority.slice(1)}
+                            {t.due ? ` · ${format(parseISO(t.due), "d MMM")}` : ` · ${Math.round(pct * 100)}%`}
+                          </p>
                         </div>
-                        <span className="grid size-7 shrink-0 place-items-center rounded-full border border-black/30 bg-white/30">
+                        <span className="grid size-7 shrink-0 place-items-center rounded-full border border-black/25 bg-white/35">
                           <Check size={13} weight="bold" />
                         </span>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <ProgressBar pct={pct} variant="hatched" color="var(--on-primary)" className="!h-2 flex-1 !border-black/20 !bg-black/15" />
-                        <span className="num text-[11px] font-extrabold">{t.due ? format(parseISO(t.due), "d MMM") : `${Math.round(pct * 100)}%`}</span>
-                      </div>
+                      <ProgressBar pct={pct} variant="hatched" color="var(--on-primary)" className="!h-2 !border-black/20 !bg-black/15" />
                     </button>
                   );
                 })
