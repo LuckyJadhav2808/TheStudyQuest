@@ -7,6 +7,11 @@ const TOUR_KEY = "sq-desktop-tour-done";
 export function startDesktopTour(force = false) {
   if (typeof window === "undefined") return;
   if (!force && localStorage.getItem(TOUR_KEY) === "1") return;
+  try {
+    localStorage.setItem(TOUR_KEY, "1");
+  } catch {
+    /* ignore */
+  }
 
   const d = driver({
     showProgress: true,

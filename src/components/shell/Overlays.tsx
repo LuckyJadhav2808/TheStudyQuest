@@ -41,9 +41,24 @@ const STEPS = [
 export function Onboarding() {
   const s = useSettings();
   const [i, setI] = useState(0);
-  const [ready] = useState(true);
-  if (s.onboarded || !s.profileCreated || !ready || s.updatedAt === 0) return null;
-  const done = () => void updateSettings({ onboarded: true });
+  const [dismissedLocally, setDismissedLocally] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return localStorage.getItem("sq-onboarded") === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (s.onboarded || dismissedLocally || !s.profileCreated || s.updatedAt === 0) return null;
+  const done = () => {
+    setDismissedLocally(true);
+    try {
+      localStorage.setItem("sq-onboarded", "1");
+    } catch {
+      /* ignore */
+    }
+    void updateSettings({ onboarded: true });
+  };
   return (
     <div role="dialog" aria-label="Welcome tour" className="pop-in fixed bottom-[104px] left-1/2 z-[70] w-[min(92vw,380px)] -translate-x-1/2 rounded-[28px] border-[1.5px] border-ink bg-white p-4 text-ink shadow-2xl sm:bottom-6 sm:left-[84px] sm:right-auto sm:translate-x-0">
       <div className="flex gap-3"><StrobiFace mood="happy" size={44} /><p className="text-sm font-semibold">{STEPS[i]}</p></div>

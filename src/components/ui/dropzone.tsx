@@ -41,6 +41,7 @@ export function DashedDropzone({
       const next = multiple ? [...files, ...selected] : [selected[0]];
       onFilesChange?.(next);
     }
+    e.target.value = "";
   };
 
   const removeFile = (idx: number, e: React.MouseEvent) => {

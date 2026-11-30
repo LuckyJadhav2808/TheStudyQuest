@@ -1,7 +1,7 @@
 "use client";
 export async function pdfjs() {
   const lib = await import("pdfjs-dist");
-  lib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${lib.version}/build/pdf.worker.min.mjs`;
+  lib.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
   return lib;
 }
 export async function pdfText(buf: ArrayBuffer): Promise<string> {
@@ -117,4 +117,16 @@ export async function textToDocxBlob(title: string, text: string): Promise<Blob>
   ];
   const doc = new Document({ sections: [{ children }] });
   return Packer.toBlob(doc);
+}
+export async function rowsToXlsxBlob(rows: string[][], sheetName = "Sheet1"): Promise<Blob> {
+  const XLSX = await import("xlsx");
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31) || "Sheet1");
+  const out = XLSX.write(wb, { bookType: "xlsx", type: "array" }) as ArrayBuffer;
+  return new Blob([out], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
+export async function rowsToCsv(rows: string[][]): Promise<string> {
+  const Papa = (await import("papaparse")).default;
+  return Papa.unparse(rows);
 }

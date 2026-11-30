@@ -91,7 +91,10 @@ export function LoginPage() {
         return;
       }
       await ensureProfile();
-      await updateSettings({ name: data.user.name, profileCreated: true });
+      await updateSettings({ name: data.user.name, profileCreated: true, ...(authMode === "signin" ? { onboarded: true } : {}) });
+      if (authMode === "signin") {
+        try { localStorage.setItem("sq-onboarded", "1"); } catch { /* ignore */ }
+      }
       strobiSay(`Signed in as ${data.user.name}`, "tip");
       router.push("/");
       void syncWithCloud()

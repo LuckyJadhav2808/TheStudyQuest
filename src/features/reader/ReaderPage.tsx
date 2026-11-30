@@ -1,18 +1,18 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { FileArrowUp, Pause, Play, SpeakerHigh, Clock, Copy, NotePencil, Sparkle, X } from "@phosphor-icons/react";
-import { Panels } from "@/components/shell/Panels";
+import { FileArrowUp, Pause, Play, SpeakerHigh, Clock, Copy, NotePencil, Sparkle, X, PencilSimple, Check, DownloadSimple, Wrench } from "@phosphor-icons/react";
 import { HeroCard } from "@/components/ui/design-primitives";
 import { Illustration } from "@/components/illustrations/Illustration";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { DashedDropzone } from "@/components/ui/dropzone";
-import { Empty, PageFrame, Segmented } from "@/components/ui/misc";
+import { PageFrame, Segmented } from "@/components/ui/misc";
 import { Select } from "@/components/ui/fields";
 import { Slider } from "@/components/ui/slider";
 import { notesRepo } from "@/core/repos";
 import { askAI } from "@/lib/aiClient";
 import { strobiSay } from "@/features/strobi/toast";
-import { bionic, docxToHtml, epubText, pdfText, pptxText, renderPdf, renderPptx, sheetRows } from "./docUtils";
+import { downloadBlob } from "@/lib/utils";
+import { bionic, docxToHtml, epubText, pdfText, pptxText, renderPdf, renderPptx, rowsToCsv, rowsToXlsxBlob, sheetRows, textToDocxBlob } from "./docUtils";
 import { StudioTools } from "./StudioTools";
 
 type Doc = { name: string; kind: "pdf" | "docx" | "sheet" | "text" | "pptx"; text: string; html?: string; rows?: string[][]; buf?: ArrayBuffer };
@@ -40,6 +40,8 @@ export function ReaderPage() {
   const [tts, setTts] = useState({ rate: 1, pitch: 1, voice: "" });
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [recent, setRecent] = useState<{ name: string; kind: string }[]>([]);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const pptxHost = useRef<HTMLDivElement>(null);
 
@@ -48,6 +50,14 @@ export function ReaderPage() {
       const raw = localStorage.getItem("sq-recent-docs");
       if (raw) setRecent(JSON.parse(raw));
     } catch { /* ignore */ }
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setStudioOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
 
   useEffect(() => {
@@ -77,12 +87,14 @@ export function ReaderPage() {
     setSpeaking(false);
     setSelText("");
     setAiExplain(null);
+    setEditing(false);
     try {
       const n = f.name.toLowerCase();
       if (n.endsWith(".pdf")) {
         const buf = await f.arrayBuffer();
+        const text = await pdfText(buf).catch(() => "");
         setMode("page");
-        setDoc({ name: f.name, kind: "pdf", buf, text: await pdfText(buf) });
+        setDoc({ name: f.name, kind: "pdf", buf, text });
       } else if (n.endsWith(".docx")) {
         const r = await docxToHtml(await f.arrayBuffer());
         setDoc({ name: f.name, kind: "docx", html: r.html, text: r.text });
@@ -92,8 +104,9 @@ export function ReaderPage() {
         setDoc({ name: f.name, kind: "text", text: await epubText(await f.arrayBuffer()) });
       } else if (n.endsWith(".pptx")) {
         const buf = await f.arrayBuffer();
+        const text = await pptxText(buf).catch(() => "");
         setMode("page");
-        setDoc({ name: f.name, kind: "pptx", buf, text: await pptxText(buf) });
+        setDoc({ name: f.name, kind: "pptx", buf, text });
       } else {
         setDoc({ name: f.name, kind: "text", text: await f.text() });
       }
@@ -102,8 +115,46 @@ export function ReaderPage() {
         try { localStorage.setItem("sq-recent-docs", JSON.stringify(next)); } catch { /* ignore */ }
         return next;
       });
+    } catch (err) {
+      strobiSay(err instanceof Error ? err.message : "That file could not be opened.", "error");
+    }
+  }
+
+  async function exportDoc(fmt: "docx" | "txt" | "md" | "xlsx" | "csv" | "notes") {
+    if (!doc) return;
+    const base = doc.name.replace(/\.\w+$/, "") || "document";
+    try {
+      if (fmt === "notes") {
+        const body = doc.kind === "sheet" && doc.rows
+          ? doc.rows.map((r) => `| ${r.join(" | ")} |`).join("\n")
+          : doc.text;
+        await notesRepo.add({ title: base, content: body, tags: ["reader"] });
+        strobiSay(`Saved "${base}" to Notes`, "tip");
+        return;
+      }
+      if (fmt === "xlsx" && doc.rows) {
+        const blob = await rowsToXlsxBlob(doc.rows, base);
+        downloadBlob(`${base}.xlsx`, blob, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        strobiSay(`Exported ${base}.xlsx`, "tip");
+        return;
+      }
+      if (fmt === "csv" && doc.rows) {
+        downloadBlob(`${base}.csv`, await rowsToCsv(doc.rows), "text/csv;charset=utf-8");
+        strobiSay(`Exported ${base}.csv`, "tip");
+        return;
+      }
+      const textBody = doc.kind === "sheet" && doc.rows ? await rowsToCsv(doc.rows) : doc.text;
+      if (fmt === "docx") {
+        const blob = await textToDocxBlob(base, textBody);
+        downloadBlob(`${base}.docx`, blob, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        strobiSay(`Exported ${base}.docx`, "tip");
+      } else if (fmt === "md") {
+        downloadBlob(`${base}.md`, textBody, "text/markdown;charset=utf-8");
+      } else {
+        downloadBlob(`${base}.txt`, textBody, "text/plain;charset=utf-8");
+      }
     } catch {
-      strobiSay("That file could not be opened.", "error");
+      strobiSay("Export failed for this document.", "error");
     }
   }
 
@@ -173,20 +224,73 @@ export function ReaderPage() {
       title="Reader"
       subtitle={doc?.name ?? "PDF, DOCX, XLSX, CSV, TXT, EPUB"}
       action={
-        <label className="btn btn-lime btn-sm cursor-pointer shadow-xs">
-          <FileArrowUp size={16} weight="bold" />
-          <span>Open</span>
-          <input
-            type="file"
-            hidden
-            accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.md,.epub,.pptx"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void open(f);
-              e.target.value = "";
-            }}
-          />
-        </label>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {doc && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  if ((doc.kind === "pdf" || doc.kind === "pptx") && !editing) setMode("text");
+                  setEditing((v) => !v);
+                }}
+                className={`btn btn-sm gap-1.5 ${editing ? "btn-lime" : ""}`}
+              >
+                {editing ? <Check size={14} weight="bold" /> : <PencilSimple size={14} weight="duotone" />}
+                <span>{editing ? "Done" : "Edit"}</span>
+              </button>
+              <div className="relative inline-flex items-center">
+                <select
+                  aria-label="Export document"
+                  value=""
+                  onChange={(e) => {
+                    const v = e.target.value as "docx" | "txt" | "md" | "xlsx" | "csv" | "notes" | "";
+                    if (v) void exportDoc(v);
+                  }}
+                  className="btn btn-sm appearance-none pr-7 cursor-pointer"
+                >
+                  <option value="">Export</option>
+                  {doc.kind === "sheet" ? (
+                    <>
+                      <option value="xlsx">Excel (.xlsx)</option>
+                      <option value="csv">CSV (.csv)</option>
+                      <option value="notes">Save to Notes</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="docx">Word (.docx)</option>
+                      <option value="md">Markdown (.md)</option>
+                      <option value="txt">Plain Text (.txt)</option>
+                      <option value="notes">Save to Notes</option>
+                    </>
+                  )}
+                </select>
+                <DownloadSimple size={13} className="pointer-events-none absolute right-2.5 text-muted" />
+              </div>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => setStudioOpen(true)}
+            className="btn btn-sm gap-1.5"
+          >
+            <Wrench size={14} weight="duotone" />
+            <span>Studio Tools</span>
+          </button>
+          <label className="btn btn-lime btn-sm cursor-pointer shadow-xs">
+            <FileArrowUp size={16} weight="bold" />
+            <span>Open</span>
+            <input
+              type="file"
+              hidden
+              accept=".pdf,.docx,.xlsx,.xls,.csv,.txt,.md,.epub,.pptx"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void open(f);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
       }
       className="gap-2.5 h-full"
     >
@@ -372,22 +476,88 @@ export function ReaderPage() {
             onKeyUp={captureSelection}
             className={`flex-1 min-h-0 rounded-[24px] p-4 border border-line/30 transition-colors ${READ_SURFACE[surface].cls}`}
           >
-            {doc.kind === "pdf" && (mode === "page" ? <div ref={host} className="flex flex-col items-center" /> : textView)}
-            {doc.kind === "docx" && (bio ? textView : <div className={`prose-sq ${textSizeCls}`} dangerouslySetInnerHTML={{ __html: doc.html ?? "" }} />)}
-            {doc.kind === "text" && textView}
-            {doc.kind === "pptx" && (mode === "page" ? <div ref={pptxHost} className="w-full overflow-x-auto" /> : textView)}
-            {doc.kind === "sheet" && doc.rows && (
-              <table className="w-full text-left text-xs">
-                <tbody>
-                  {doc.rows.map((r, i) => (
-                    <tr key={i} className={i === 0 ? "font-bold bg-surface/50" : "border-t border-line/10"}>
-                      {r.map((c, j) => (
-                        <td key={j} className="num px-2 py-1.5">{c}</td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            {editing && doc.kind !== "sheet" ? (
+              <textarea
+                aria-label="Edit document text"
+                value={doc.text}
+                onChange={(e) => {
+                  const nextText = e.target.value;
+                  setDoc((d) => (d ? { ...d, text: nextText, html: undefined } : d));
+                }}
+                className={`w-full h-full min-h-[340px] resize-none bg-transparent outline-none ${textSizeCls}`}
+              />
+            ) : (
+              <>
+                {doc.kind === "pdf" && (mode === "page" ? <div ref={host} className="flex flex-col items-center" /> : textView)}
+                {doc.kind === "docx" && (bio || !doc.html ? textView : <div className={`prose-sq ${textSizeCls}`} dangerouslySetInnerHTML={{ __html: doc.html }} />)}
+                {doc.kind === "text" && textView}
+                {doc.kind === "pptx" && (mode === "page" ? <div ref={pptxHost} className="w-full overflow-x-auto" /> : textView)}
+                {doc.kind === "sheet" && doc.rows && (
+                  <div className="space-y-2">
+                    {editing && (
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          className="chip text-xs"
+                          onClick={() =>
+                            setDoc((d) =>
+                              d && d.rows
+                                ? { ...d, rows: [...d.rows, Array(d.rows[0]?.length || 1).fill("")] }
+                                : d
+                            )
+                          }
+                        >
+                          + Row
+                        </button>
+                        <button
+                          type="button"
+                          className="chip text-xs"
+                          onClick={() =>
+                            setDoc((d) =>
+                              d && d.rows ? { ...d, rows: d.rows.map((r) => [...r, ""]) } : d
+                            )
+                          }
+                        >
+                          + Col
+                        </button>
+                      </div>
+                    )}
+                    <table className="w-full text-left text-xs">
+                      <tbody>
+                        {doc.rows.map((r, i) => (
+                          <tr key={i} className={i === 0 ? "font-bold bg-surface/50" : "border-t border-line/10"}>
+                            {r.map((c, j) => (
+                              <td key={j} className="num px-2 py-1.5">
+                                {editing ? (
+                                  <input
+                                    className="w-full min-w-16 rounded border border-line/50 bg-surface/70 px-1.5 py-0.5 text-xs outline-none focus:border-border-strong"
+                                    value={c}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setDoc((d) =>
+                                        d && d.rows
+                                          ? {
+                                              ...d,
+                                              rows: d.rows.map((row, ri) =>
+                                                ri === i ? row.map((cell, ci) => (ci === j ? val : cell)) : row
+                                              ),
+                                            }
+                                          : d
+                                      );
+                                    }}
+                                  />
+                                ) : (
+                                  c
+                                )}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             )}
           </ScrollArea>
         </div>
@@ -397,13 +567,37 @@ export function ReaderPage() {
 
   return (
     <PageFrame title="Reader" subtitle="Read, listen, and edit documents without leaving the app.">
-      <Panels
-        className="lg:grid-cols-12 lg:grid-rows-[minmax(0,1fr)]"
-        panels={[
-          { id: "view", label: "Reader", className: "lg:col-span-7", node: viewer },
-          { id: "studio", label: "Studio", className: "lg:col-span-5", node: <StudioTools /> },
-        ]}
-      />
+      <div className="h-full min-h-0 w-full">{viewer}</div>
+
+      {studioOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/35 transition-opacity"
+          onClick={() => setStudioOpen(false)}
+          aria-hidden
+        />
+      )}
+      <aside
+        aria-label="Studio Tools"
+        aria-hidden={!studioOpen}
+        className={`fixed inset-y-0 right-0 z-50 flex w-[min(92vw,420px)] flex-col bg-canvas p-3 shadow-2xl border-l border-line transition-transform duration-200 ease-out ${
+          studioOpen ? "translate-x-0" : "translate-x-full pointer-events-none"
+        }`}
+      >
+        <div className="mb-2 flex items-center justify-between px-1 shrink-0">
+          <span className="font-display text-sm font-extrabold">Studio Tools</span>
+          <button
+            type="button"
+            onClick={() => setStudioOpen(false)}
+            aria-label="Close Studio Tools"
+            className="btn btn-icon btn-sm btn-ghost"
+          >
+            <X size={16} weight="bold" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1">
+          <StudioTools />
+        </div>
+      </aside>
     </PageFrame>
   );
 }
