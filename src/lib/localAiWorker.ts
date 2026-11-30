@@ -13,12 +13,8 @@ type Text2Text = (
 let modelPromise: Promise<Text2Text> | null = null;
 
 async function pickDevice(): Promise<"webgpu" | "wasm"> {
-  try {
-    const nav = navigator as Navigator & { gpu?: { requestAdapter?: () => Promise<unknown> } };
-    if (nav.gpu?.requestAdapter && (await nav.gpu.requestAdapter())) return "webgpu";
-  } catch {
-    /* fallback to wasm */
-  }
+  // T5 encoder-decoder models (LaMini-Flan-T5-77M) frequently fail during shader
+  // compilation or first inference on Windows/Brave WebGPU; WASM is fast and reliable.
   return "wasm";
 }
 
@@ -155,8 +151,17 @@ function chunkText(input: string, maxChars = CHUNK_CHARS): string[] {
 }
 
 function formatPrompt(text: string, mode: LocalAiMode): string {
-  if (mode === "qa") return `Answer clearly and concisely:\n\n${text}`;
-  if (mode === "eli5") return `Explain this simply in plain language with a short analogy:\n\n${text}`;
+  const hasRef = /\nReference(?:\s*\([^)]+\))?:\s|\nContext from user's notes:/i.test(text);
+  if (mode === "qa") {
+    return hasRef
+      ? `Using the reference below, answer the question clearly and concisely:\n\n${text}`
+      : `Answer clearly and concisely:\n\n${text}`;
+  }
+  if (mode === "eli5") {
+    return hasRef
+      ? `Using the reference below, explain the concept in simple, easy-to-understand language for a student:\n\n${text}`
+      : `Explain this simply in plain language with a short analogy:\n\n${text}`;
+  }
   if (mode === "quiz") return `Write 3 short study quiz questions and answers for:\n\n${text}`;
   return `Summarize the following notes concisely:\n\n${text}`;
 }

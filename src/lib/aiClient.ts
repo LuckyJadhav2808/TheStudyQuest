@@ -3,6 +3,7 @@ import { runLocalAi, type LocalAiMode } from "@/lib/localAi";
 import { extractTopics, generateLocalStudyQuestion } from "@/lib/localNlp";
 import { solveNaturalMathPrompt } from "@/lib/mathSolver";
 import { searchNotesContext } from "@/lib/notesRag";
+import { fetchWikiContext } from "@/lib/wikiContext";
 
 export class AiError extends Error {
   constructor(public code: "failed" | "offline", message: string) {
@@ -41,24 +42,40 @@ async function buildTransformerReply(
 
   // 2. Offline "Ask My Notes" RAG context lookup
   const noteHits = await searchNotesContext(clean, 2).catch(() => []);
+  // 3. Free Wikipedia REST summary lookup when notes have no match (0 KB, no API key)
+  const wiki = noteHits.length === 0 ? await fetchWikiContext(clean).catch(() => null) : null;
+
   const contextBlock = noteHits.length
     ? `\n\nContext from user's notes:\n${noteHits.map((h) => `- ${h.title}: ${h.excerpt}`).join("\n")}`
-    : "";
+    : wiki
+      ? `\n\nReference (${wiki.title}): ${wiki.extract}`
+      : "";
 
   const topics = extractTopics(clean, 4);
   const mode = pickMode(clean, system);
 
   try {
-    const out = await runLocalAi(`${clean}${contextBlock}`, mode, onProgress);
+    const out = await runLocalAi(
+      contextBlock ? `Question: ${clean}${contextBlock}` : clean,
+      mode,
+      onProgress
+    );
     const refs = noteHits.length
       ? `\n\n**From your notes:** ${noteHits.map((h) => `_${h.title}_`).join(", ")}`
-      : "";
+      : wiki
+        ? `\n\n**Reference:** [${wiki.title}](${wiki.url})`
+        : "";
     const topicLine = topics.length ? `\n\n**Key concepts:** ${topics.map((t) => `\`${t}\``).join(", ")}` : "";
     return `${out}${refs}${topicLine}`;
-  } catch {
+  } catch (err) {
+    console.warn("[StudyQuest AI] Local transformer failed:", err);
     if (noteHits.length) {
       const lines = noteHits.map((h) => `**From _${h.title}_:** ${h.excerpt}`).join("\n\n");
       return `Here is what your notes say in plain terms:\n\n${lines}`;
+    }
+    if (wiki) {
+      const question = generateLocalStudyQuestion(wiki.title, wiki.extract);
+      return `**${wiki.title}**\n\n${wiki.extract}\n\n**Quick check:** ${question}\n\n**Reference:** [${wiki.title}](${wiki.url})`;
     }
     const question = generateLocalStudyQuestion(topics[0] ?? "this topic", clean);
     if (mode === "eli5" && topics.length) {

@@ -16,8 +16,15 @@ function stripMarkdown(md: string): string {
 export function extractTopics(text: string, limit = 4): string[] {
   const clean = stripMarkdown(text).slice(0, 4000);
   if (!clean) return [];
+  const strippedQuestion = clean
+    .replace(/^(?:what\s+(?:is|are)|define|explain|tell\s+me\s+about|how\s+does|why\s+is)\s+(?:a\s+|an\s+|the\s+)?/i, "")
+    .replace(/[?!.]+$/, "")
+    .trim();
   const doc = nlp(clean);
   const raw = [
+    ...(strippedQuestion.length >= 3 && strippedQuestion.length <= 40 && strippedQuestion.split(/\s+/).length <= 4
+      ? [strippedQuestion]
+      : []),
     ...(doc.topics().out("array") as string[]),
     ...(doc.nouns().out("array") as string[]),
   ];
