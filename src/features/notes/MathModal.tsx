@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/misc";
+import { solveMathLatex } from "@/lib/mathSolver";
 
 const QUICK_SYMBOLS = [
   { label: "∑", latex: "\\sum_{i=1}^{n}" },
@@ -51,6 +52,7 @@ export function MathModal({
   const [latex, setLatex] = useState("f(x) = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}");
   const [displayMode, setDisplayMode] = useState<"inline" | "block">("block");
   const [ready, setReady] = useState(false);
+  const [solved, setSolved] = useState<string>("");
 
   useEffect(() => {
     if (!open) return;
@@ -119,6 +121,20 @@ export function MathModal({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={async () => {
+                try {
+                  const r = await solveMathLatex(latex);
+                  setSolved(`${r.mode}: ${r.result}`);
+                } catch {
+                  setSolved("Could not solve this expression symbolically.");
+                }
+              }}
+              className="chip !min-h-7 !px-3 text-xs font-bold bg-[var(--domain-stats-tint)] hover:border-border-strong"
+            >
+              Solve / Simplify
+            </button>
+            <button
+              type="button"
               disabled={!ready}
               onClick={toggleKeyboard}
               className="chip !min-h-7 !px-3 text-xs font-bold bg-surface hover:border-border-strong"
@@ -161,6 +177,11 @@ export function MathModal({
         <div className="rounded-xl border border-line/40 bg-soft/60 px-3 py-2 text-xs font-mono text-muted overflow-x-auto">
           LaTeX: <span className="text-fg">{latex || "(empty)"}</span>
         </div>
+        {solved && (
+          <div className="rounded-xl border border-line/40 bg-[var(--domain-stats-tint)] px-3 py-2 text-[13px] font-bold text-fg">
+            {solved}
+          </div>
+        )}
 
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-sm" onClick={onClose}>

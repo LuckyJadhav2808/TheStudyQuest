@@ -15,6 +15,7 @@ import { examsRepo, tracksRepo } from "@/core/repos";
 import { QUESTIONS } from "@/content/questions";
 import { deleteWithUndo, useRows } from "@/features/shared/hooks";
 import { fmtClock, todayKey, uid } from "@/lib/utils";
+import { parseNaturalDate } from "@/lib/smartDate";
 import type { Exam } from "@/core/types";
 
 const radar = (d: number) =>
@@ -142,7 +143,8 @@ export function ExamsPage() {
         onSubmit={(e) => {
           e.preventDefault();
           if (title.trim()) {
-            void examsRepo.add({ title: title.trim(), date, checklist: [] });
+            const smart = parseNaturalDate(title);
+            void examsRepo.add({ title: smart.cleanTitle, date: smart.date ?? date, checklist: [] });
             setTitle("");
           }
         }}

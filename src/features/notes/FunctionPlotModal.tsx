@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/ui/modal";
+import { computeDerivative } from "@/lib/mathSolver";
 
 const PRESETS = [
   { label: "Parabola", expr: "x^2 - 4" },
@@ -87,6 +88,22 @@ export function FunctionPlotModal({
               {p.label}
             </button>
           ))}
+          <button
+            type="button"
+            onClick={async () => {
+              const first = expr.split(",")[0]?.trim();
+              if (!first) return;
+              try {
+                const deriv = await computeDerivative(first);
+                if (deriv && !expr.includes(deriv)) setExpr(`${first}, ${deriv}`);
+              } catch {
+                setErr("Could not compute derivative for that expression.");
+              }
+            }}
+            className="chip !min-h-7 !px-2.5 text-xs font-bold bg-[var(--domain-stats-tint)] hover:border-border-strong ml-auto"
+          >
+            + Plot d/dx
+          </button>
         </div>
 
         <div className="grid gap-2 sm:grid-cols-[1fr_auto_auto]">

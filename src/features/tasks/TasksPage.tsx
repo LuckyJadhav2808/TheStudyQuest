@@ -17,6 +17,7 @@ import { tasksRepo } from "@/core/repos";
 import type { Priority, Task, TaskStatus } from "@/core/types";
 import { useRows } from "@/features/shared/hooks";
 import { strobiSay } from "@/features/strobi/toast";
+import { parseNaturalDate } from "@/lib/smartDate";
 import { useUI } from "@/components/shell/ui-store";
 import { PRIORITY_COLOR, TaskEditor } from "./TaskEditor";
 
@@ -118,9 +119,18 @@ function Column({ id, label, headerBg, tasks, onOpen }: { id: TaskStatus; label:
           className="mb-2 shrink-0"
           onSubmit={(e) => {
             e.preventDefault();
-            const title = quickTitle.trim();
-            if (!title) return;
-            void tasksRepo.add({ title, priority: "medium", status: "todo", tags: [], subtasks: [], order: tasks.length });
+            const raw = quickTitle.trim();
+            if (!raw) return;
+            const smart = parseNaturalDate(raw);
+            void tasksRepo.add({
+              title: smart.cleanTitle,
+              priority: "medium",
+              status: "todo",
+              due: smart.date,
+              tags: [],
+              subtasks: [],
+              order: tasks.length,
+            });
             setQuickTitle("");
           }}
         >

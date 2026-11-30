@@ -1,6 +1,8 @@
 "use client";
 import { runLocalAi, type LocalAiMode } from "@/lib/localAi";
 import { extractTopics, generateLocalStudyQuestion } from "@/lib/localNlp";
+import { solveNaturalMathPrompt } from "@/lib/mathSolver";
+import { searchNotesContext } from "@/lib/notesRag";
 
 export class AiError extends Error {
   constructor(public code: "failed" | "offline", message: string) {
@@ -19,7 +21,7 @@ export function aiUsage(): { calls: number; chars: number } {
 
 function pickMode(prompt: string, system?: string): LocalAiMode {
   const combined = `${system ?? ""} ${prompt}`.toLowerCase();
-  if (/\b(eli5|like i'm five|simple|analogy)\b/.test(combined)) return "eli5";
+  if (/\b(eli5|like i'm five|simple|analogy|easy language|easy words|plain english|beginner|what is|what are|explain)\b/.test(combined)) return "eli5";
   if (/\b(quiz|question|test me)\b/.test(combined)) return "quiz";
   if (prompt.trim().length >= 160 && !prompt.trim().endsWith("?")) return "summarize";
   return "qa";
@@ -32,21 +34,39 @@ async function buildTransformerReply(
 ): Promise<string> {
   const clean = prompt.trim();
   if (!clean) return "Share a topic, excerpt, or question and the local transformer will analyse it.";
+
+  // 1. Offline symbolic math / calculus solver (instant, exact, zero API keys)
+  const mathReply = await solveNaturalMathPrompt(clean);
+  if (mathReply) return mathReply;
+
+  // 2. Offline "Ask My Notes" RAG context lookup
+  const noteHits = await searchNotesContext(clean, 2).catch(() => []);
+  const contextBlock = noteHits.length
+    ? `\n\nContext from user's notes:\n${noteHits.map((h) => `- ${h.title}: ${h.excerpt}`).join("\n")}`
+    : "";
+
   const topics = extractTopics(clean, 4);
   const mode = pickMode(clean, system);
 
   try {
-    const out = await runLocalAi(clean, mode, onProgress);
+    const out = await runLocalAi(`${clean}${contextBlock}`, mode, onProgress);
+    const refs = noteHits.length
+      ? `\n\n**From your notes:** ${noteHits.map((h) => `_${h.title}_`).join(", ")}`
+      : "";
     const topicLine = topics.length ? `\n\n**Key concepts:** ${topics.map((t) => `\`${t}\``).join(", ")}` : "";
-    return `${out}${topicLine}`;
-  } catch (err) {
-    if (clean.length < 100) {
-      const question = generateLocalStudyQuestion(topics[0] ?? "this topic", clean);
-      return topics.length
-        ? `**Key concepts detected:** ${topics.join(", ")}\n\n- Focus on defining **${topics[0]}** in your own words.\n- ${question}`
-        : `**Local Study Assistant:** ${question}`;
+    return `${out}${refs}${topicLine}`;
+  } catch {
+    if (noteHits.length) {
+      const lines = noteHits.map((h) => `**From _${h.title}_:** ${h.excerpt}`).join("\n\n");
+      return `Here is what your notes say in plain terms:\n\n${lines}`;
     }
-    throw err;
+    const question = generateLocalStudyQuestion(topics[0] ?? "this topic", clean);
+    if (mode === "eli5" && topics.length) {
+      return `**${topics[0]} (Simple Breakdown):**\n\n- **Core idea:** Break **${topics[0]}** into its inputs, what happens step by step, and what output it produces.\n- **Quick check:** ${question}`;
+    }
+    return topics.length
+      ? `**Key concepts detected:** ${topics.join(", ")}\n\n- Focus on defining **${topics[0]}** in your own words.\n- ${question}`
+      : `**Local Study Assistant:** ${question}`;
   }
 }
 
