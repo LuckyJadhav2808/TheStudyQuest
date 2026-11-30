@@ -2,12 +2,30 @@
 import { useEffect, useState } from "react";
 import { Heart, Skull } from "@phosphor-icons/react";
 import { HeroCard } from "@/components/ui/design-primitives";
-import { ProgressBar } from "@/components/ui/misc";
-import { scoresRepo } from "@/core/repos";
+import { ProgressBar, Segmented } from "@/components/ui/misc";
+import { flashcardsRepo, scoresRepo } from "@/core/repos";
 import { QUESTIONS } from "@/content/questions";
+import { useRows } from "@/features/shared/hooks";
 import { payout } from "./arcadeUtils";
 
-function pickQuestions() {
+function pickQuestions(bank: "builtin" | "flashcards", cards: { front: string; back: string; deck?: string }[]) {
+  if (bank === "flashcards" && cards.length >= 4) {
+    const shuffled = [...cards].sort(() => Math.random() - 0.5).slice(0, 8);
+    return shuffled.map((c) => {
+      const distractors = cards
+        .filter((o) => o.back !== c.back)
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 3)
+        .map((o) => o.back);
+      const opts = [c.back, ...distractors].sort(() => Math.random() - 0.5);
+      return {
+        q: c.front,
+        options: opts,
+        answer: opts.indexOf(c.back),
+        topic: c.deck ?? "Flashcards",
+      };
+    });
+  }
   return [...QUESTIONS].sort(() => Math.random() - 0.5).slice(0, 8);
 }
 
@@ -19,6 +37,8 @@ const BADGES = [
 ];
 
 export function TriviaDungeon() {
+  const cards = useRows(flashcardsRepo) ?? [];
+  const [bank, setBank] = useState<"builtin" | "flashcards">("builtin");
   const [qs, setQs] = useState(() => QUESTIONS.slice(0, 8));
   const [i, setI] = useState(0);
   const [hp, setHp] = useState(100);
@@ -28,12 +48,12 @@ export function TriviaDungeon() {
   const [end, setEnd] = useState<null | { won: boolean; paid: number }>(null);
 
   useEffect(() => {
-    setQs(pickQuestions());
-  }, []);
+    setQs(pickQuestions(bank, cards));
+  }, [bank, cards.length]);
 
   const q = qs[i % qs.length];
-  const reset = () => {
-    setQs(pickQuestions());
+  const reset = (nextBank: "builtin" | "flashcards" = bank) => {
+    setQs(pickQuestions(nextBank, cards));
     setI(0);
     setHp(100);
     setLives(3);
@@ -72,11 +92,27 @@ export function TriviaDungeon() {
       title="Trivia Dungeon"
       subtitle="Right answers hurt the monster. Wrong ones hurt you."
       action={
-        <span className="flex items-center gap-0.5">
-          {Array.from({ length: 3 }, (_, n) => (
-            <Heart key={n} size={22} weight={n < lives ? "fill" : "regular"} className="text-[var(--danger)]" />
-          ))}
-        </span>
+        <div className="flex items-center gap-2">
+          {cards.length >= 4 && (
+            <Segmented<"builtin" | "flashcards">
+              size="xs"
+              value={bank}
+              onChange={(v) => {
+                setBank(v);
+                reset(v);
+              }}
+              options={[
+                { value: "builtin", label: "Built-in" },
+                { value: "flashcards", label: "Flashcards" },
+              ]}
+            />
+          )}
+          <span className="flex items-center gap-0.5">
+            {Array.from({ length: 3 }, (_, n) => (
+              <Heart key={n} size={22} weight={n < lives ? "fill" : "regular"} className="text-[var(--danger)]" />
+            ))}
+          </span>
+        </div>
       }
       className="h-full"
     >
@@ -111,7 +147,7 @@ export function TriviaDungeon() {
               <p className="mt-1 text-sm text-muted">
                 {end.won ? `+${end.paid} coins${end.paid === 0 ? " (daily cap reached)" : ""}` : "Review and try again."}
               </p>
-              <button className="btn btn-lime mt-4" onClick={reset}>
+              <button className="btn btn-lime mt-4" onClick={() => reset()}>
                 Enter again
               </button>
             </div>

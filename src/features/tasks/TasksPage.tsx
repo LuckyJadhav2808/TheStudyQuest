@@ -2,8 +2,9 @@
 import { DndContext, PointerSensor, TouchSensor, closestCorners, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { CalendarBlank, CaretRight, Plus } from "@phosphor-icons/react";
+import { CalendarBlank, CaretRight, Play, Plus } from "@phosphor-icons/react";
 import { format, isPast, isToday, parseISO } from "date-fns";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
@@ -15,6 +16,7 @@ import { emit } from "@/core/events";
 import { tasksRepo } from "@/core/repos";
 import type { Priority, Task, TaskStatus } from "@/core/types";
 import { useRows } from "@/features/shared/hooks";
+import { strobiSay } from "@/features/strobi/toast";
 import { useUI } from "@/components/shell/ui-store";
 import { PRIORITY_COLOR, TaskEditor } from "./TaskEditor";
 
@@ -30,6 +32,7 @@ async function moveTask(t: Task, status: TaskStatus, order: number) {
   if (status === "done" && t.status !== "done") emit("task.completed", { priority: t.priority, title: t.title });
 }
 function TaskCard({ task, onOpen }: { task: Task; onOpen: () => void }) {
+  const router = useRouter();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   const done = task.subtasks.filter((s) => s.done).length;
   const next = task.status === "todo" ? "doing" : task.status === "doing" ? "done" : null;
@@ -42,7 +45,43 @@ function TaskCard({ task, onOpen }: { task: Task; onOpen: () => void }) {
         {task.due && <span className={`chip !min-h-6 !px-2 text-[11px] ${overdue ? "!border-[var(--danger)] text-[var(--danger-text)] bg-[var(--danger-tint)]" : ""}`}><CalendarBlank size={12} />{format(parseISO(task.due), "d MMM")}</span>}
         {task.subtasks.length > 0 && <span className="num text-[11px] font-bold text-muted">{done}/{task.subtasks.length}</span>}
         {task.tags.map((t) => <span key={t} className="text-[11px] font-semibold text-muted">#{t}</span>)}
-        {next && <button aria-label={`Move to ${next}`} className="ml-auto grid size-10 sm:size-8 place-items-center rounded-full bg-ink text-paper transition-transform duration-150 active:scale-95" onPointerDown={(e) => e.stopPropagation()} onClick={() => void moveTask(task, next, Date.now())}><CaretRight size={14} weight="bold" /></button>}
+        <div className="ml-auto flex items-center gap-1">
+          {task.status !== "done" && (
+            <button
+              type="button"
+              aria-label={`Focus on ${task.title}`}
+              title="Start focus session"
+              className="grid size-10 sm:size-8 place-items-center rounded-full bg-primary text-on-primary transition-transform duration-150 active:scale-95"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                strobiSay(`Focus: "${task.title}"`, "tip");
+                router.push("/timer");
+              }}
+            >
+              <Play size={13} weight="fill" />
+            </button>
+          )}
+          {next && (
+            <button
+              aria-label={`Move to ${next}`}
+              className="grid size-10 sm:size-8 place-items-center rounded-full bg-ink text-paper transition-transform duration-150 active:scale-95"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => {
+                const prev = task.status;
+                void moveTask(task, next, Date.now()).then(() => {
+                  if (next === "done") {
+                    strobiSay(`Completed "${task.title}"`, "undo", {
+                      duration: 6000,
+                      action: { label: "Undo", onClick: () => void moveTask(task, prev, task.order) },
+                    });
+                  }
+                });
+              }}
+            >
+              <CaretRight size={14} weight="bold" />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -50,6 +89,9 @@ function TaskCard({ task, onOpen }: { task: Task; onOpen: () => void }) {
 function Column({ id, label, headerBg, tasks, onOpen }: { id: TaskStatus; label: string; headerBg: string; tasks: Task[]; onOpen: (t: Task) => void }) {
   const { setNodeRef, isOver } = useDroppable({ id });
   const add = useUI((s) => s.set);
+  const [quickTitle, setQuickTitle] = useState("");
+  const [limit, setLimit] = useState(30);
+  const visible = useMemo(() => tasks.slice(0, limit), [tasks, limit]);
   return (
     <BentoCard
       className="h-full"
@@ -71,15 +113,44 @@ function Column({ id, label, headerBg, tasks, onOpen }: { id: TaskStatus; label:
         ) : undefined
       }
     >
+      {id === "todo" && (
+        <form
+          className="mb-2 shrink-0"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const title = quickTitle.trim();
+            if (!title) return;
+            void tasksRepo.add({ title, priority: "medium", status: "todo", tags: [], subtasks: [], order: tasks.length });
+            setQuickTitle("");
+          }}
+        >
+          <input
+            className="input !min-h-[44px] sm:!min-h-9 text-base sm:text-[13px]"
+            placeholder="Quick add quest and press Enter..."
+            aria-label="Quick add quest"
+            value={quickTitle}
+            onChange={(e) => setQuickTitle(e.target.value)}
+          />
+        </form>
+      )}
       <div
         ref={setNodeRef}
         className={`scroll-thin flex min-h-0 flex-1 flex-col gap-2 rounded-[20px] p-1 transition-colors ${
           isOver ? "bg-lime/25 ring-2 ring-lime" : ""
         }`}
       >
-        <SortableContext items={tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-          {tasks.map((t) => <TaskCard key={t.id} task={t} onOpen={() => onOpen(t)} />)}
+        <SortableContext items={visible.map((t) => t.id)} strategy={verticalListSortingStrategy}>
+          {visible.map((t) => <TaskCard key={t.id} task={t} onOpen={() => onOpen(t)} />)}
         </SortableContext>
+        {tasks.length > visible.length && (
+          <button
+            type="button"
+            onClick={() => setLimit((n) => n + 30)}
+            className="chip !min-h-[44px] sm:!min-h-8 self-center text-[13px] font-bold"
+          >
+            Show {tasks.length - visible.length} more
+          </button>
+        )}
         {tasks.length === 0 &&
           (id === "todo" ? (
             <EmptyState

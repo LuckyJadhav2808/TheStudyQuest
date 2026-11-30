@@ -1,7 +1,7 @@
 "use client";
 import { useLiveQuery } from "dexie-react-hooks";
 import { motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Gift } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
@@ -55,8 +55,17 @@ export function ShopPage() {
     await inventoryRepo.update(id, { equipped: !equipped });
   };
   const reduceMotion = useReducedMotion();
+  const catalogItems = useMemo(() => SHOP.filter((s) => s.cat === cat), [cat]);
+  const equippedCount = useMemo(() => inv.filter((i) => i.equipped).length, [inv]);
   const store = (
-    <HeroCard tint="play" hardShadow title="Catalog" subtitle={`${g.coins} coins`} className="h-full" bodyClassName="gap-3">
+    <HeroCard
+      tint="play"
+      hardShadow
+      title="Catalog"
+      subtitle={`${g.coins} coins · ${equippedCount} equipped`}
+      className="h-full"
+      bodyClassName="gap-3"
+    >
       <div className="no-scrollbar shrink-0 overflow-x-auto">
         <Segmented<ShopCat>
           value={cat}
@@ -65,7 +74,7 @@ export function ShopPage() {
         />
       </div>
       <div className="scroll-thin grid min-h-0 flex-1 content-start gap-3 sm:grid-cols-2">
-        {SHOP.filter((s) => s.cat === cat).map((s) => { const owned = inv.some((i) => i.itemId === s.id); return (
+        {catalogItems.map((s) => { const owned = inv.some((i) => i.itemId === s.id); return (
           <div key={s.id} className="tile flex flex-col gap-2 border-l-4 bg-surface" style={{ borderLeftColor: RARITY[s.rarity].color }}>
             <div className="flex items-start justify-between"><p className="font-bold">{s.name}</p><Badge color={RARITY[s.rarity].color} className="!text-on-inverse">{RARITY[s.rarity].label}</Badge></div>
             <p className="text-[13px] text-muted">{s.desc}</p>

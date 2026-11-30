@@ -9,10 +9,14 @@ import { cn } from "@/lib/utils";
 export interface Panel { id: string; label: string; className?: string; node: ReactNode }
 
 /** Desktop/tablet: renders all panels in a grid. Mobile: one panel at a time with swipe + segmented notch tabs. */
-export function Panels({ panels, className }: { panels: Panel[]; className?: string }) {
+export function Panels({ panels, className, defaultId }: { panels: Panel[]; className?: string; defaultId?: string }) {
   const mobile = useIsMobile();
   const reduced = useReducedMotion();
-  const [idx, setIdx] = useState(0);
+  const [idx, setIdx] = useState(() => {
+    if (!defaultId) return 0;
+    const found = panels.findIndex((p) => p.id === defaultId);
+    return found >= 0 ? found : 0;
+  });
   const wrap = "min-h-0 min-w-0 flex flex-col h-full";
   if (!mobile) {
     return (

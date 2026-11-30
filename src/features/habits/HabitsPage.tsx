@@ -3,7 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Barbell, BookOpen, Brain, Check, Coffee, Drop, Fire, Heart, Lightning, Moon, PersonSimpleRun, Plus, Sun, Trash, type Icon } from "@phosphor-icons/react";
 import { subDays } from "date-fns";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Panels } from "@/components/shell/Panels";
@@ -33,10 +33,20 @@ export function HabitsPage() {
   const logs = useLiveQuery(() => db.habitLogs.toArray(), [], []);
   const shield = useLiveQuery(async () => (await db.buffs.toArray()).some((b) => b.kind === "shield" && b.expiresAt > Date.now()), [], false);
   const [open, setOpen] = useState(false);
+  const [showHeat, setShowHeat] = useState(false);
   const [icon, setIcon] = useState("Lightning");
   const [color, setColor] = useState(COLORS[0]);
   const { register, handleSubmit, reset, formState: { errors } } = useForm<{ name: string }>({ resolver: zodResolver(schema) });
   const today = todayKey();
+  const last7 = useMemo(() => {
+    const out: string[] = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      out.push(todayKey(d));
+    }
+    return out;
+  }, []);
   if (!habits) return <PageFrame title="Habits" subtitle="Loading"><Skeleton className="flex-1" /></PageFrame>;
   async function toggle(id: string, name: string) {
     const ex = logs.find((l) => l.habitId === id && l.date === today);
@@ -52,7 +62,18 @@ export function HabitsPage() {
       hardShadow
       title="Daily habits"
       subtitle={`${doneToday} of ${habits.length} done today`}
-      action={shield ? <StickerCard className="bg-[var(--domain-stats-tint)] text-[var(--domain-stats-text)] py-1 px-2.5 text-xs -rotate-2">Shield on</StickerCard> : undefined}
+      action={
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowHeat((v) => !v)}
+            className="chip sm:hidden !min-h-[44px] text-[13px] font-bold"
+          >
+            {showHeat ? "Compact" : "12 weeks"}
+          </button>
+          {shield && <StickerCard className="bg-[var(--domain-stats-tint)] text-[var(--domain-stats-text)] py-1 px-2.5 text-[13px] -rotate-2">Shield on</StickerCard>}
+        </div>
+      }
       className="h-full"
     >
       <div className="scroll-thin grid min-h-0 flex-1 content-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -80,7 +101,18 @@ export function HabitsPage() {
                 <div className="min-w-0 flex-1"><p className="truncate font-bold">{h.name}</p><p className="num flex items-center gap-1 text-[13px] text-muted"><Fire size={13} weight="fill" className="text-orange" />{st.current} now · best {st.best}</p></div>
                 <button aria-label={on ? `Uncheck ${h.name}` : `Check ${h.name}`} aria-pressed={on} onClick={() => void toggle(h.id, h.name)} className={`grid size-11 place-items-center rounded-full border-[1.5px] border-border-strong transition-transform duration-150 active:scale-95 ${on ? "bg-primary text-on-primary" : "bg-surface"}`}><Check size={20} weight="bold" /></button>
               </div>
-              <Heat days={days} color={h.color} />
+              <div className={showHeat ? "block" : "hidden sm:block"}>
+                <Heat days={days} color={h.color} />
+              </div>
+              <div className={`flex items-center gap-1.5 ${showHeat ? "hidden" : "flex sm:hidden"}`} aria-label="Last 7 days">
+                {last7.map((dKey) => (
+                  <span
+                    key={dKey}
+                    className="size-3 rounded-full border border-line/40"
+                    style={{ background: days.has(dKey) ? h.color : "var(--soft)" }}
+                  />
+                ))}
+              </div>
               <button className="self-end inline-flex min-h-[44px] sm:min-h-0 items-center text-[13px] font-semibold text-muted hover:text-fg transition-colors" onClick={() => void deleteWithUndo(habitsRepo, h.id, "habit")}><Trash size={14} className="mr-1 inline" />Remove</button>
             </div>
           );

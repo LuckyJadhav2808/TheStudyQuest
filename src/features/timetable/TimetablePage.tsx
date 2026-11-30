@@ -74,20 +74,29 @@ export function TimetablePage() {
       </div>
     </BentoCard>
   );
+  const todayBlocks = blocks.filter((b) => b.day === dayIdx).sort((a, b) => a.start.localeCompare(b.start));
+  const nextClass = todayBlocks.find((b) => b.end > hm);
   return (
-    <PageFrame title="Timetable" subtitle="Your week at a glance. Export to any calendar." actions={<><button className="btn" onClick={() => downloadBlob("studyquest-timetable.ics", toIcs(blocks), "text/calendar")} disabled={!blocks.length}><DownloadSimple size={18} weight="bold" /><span className="hidden sm:inline">.ics</span></button><button className="btn btn-lime" onClick={() => setOpen(true)}><Plus size={18} weight="bold" />Add class</button></>}>
+    <PageFrame title="Timetable" subtitle="Your week at a glance. Export to any calendar." actions={<><button className="btn !min-h-[44px] sm:!min-h-9" onClick={() => downloadBlob("studyquest-timetable.ics", toIcs(blocks), "text/calendar")} disabled={!blocks.length}><DownloadSimple size={18} weight="bold" /><span className="hidden sm:inline">.ics</span></button><button className="btn btn-lime !min-h-[44px] sm:!min-h-9" onClick={() => setOpen(true)}><Plus size={18} weight="bold" />Add class</button></>}>
+      {nextClass && (
+        <div className="mb-3 shrink-0 rounded-2xl border border-line/40 bg-surface px-4 py-2 text-[13px] font-bold text-fg">
+          {hm >= nextClass.start ? "Now: " : "Next: "}
+          <span className="font-extrabold">{nextClass.title}</span> at <span className="num">{nextClass.start}</span>
+          {nextClass.room ? ` · ${nextClass.room}` : ""}
+        </div>
+      )}
       {blocks.length === 0 && (
         <HeroCard tint="quests" autoHeight hardShadow={false} className="shrink-0 mb-3 !h-auto">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="font-display text-base font-extrabold">Empty week</p>
-              <p className="text-xs text-muted">Add your first class to see the grid come alive.</p>
+              <p className="text-[13px] text-muted">Add your first class to see the grid come alive.</p>
             </div>
-            <button className="btn btn-lime btn-sm" onClick={() => setOpen(true)}>Add class</button>
+            <button className="btn btn-lime btn-sm !min-h-[44px] sm:!min-h-8" onClick={() => setOpen(true)}>Add class</button>
           </div>
         </HeroCard>
       )}
-      <Panels className="sm:grid-cols-4 lg:grid-cols-7" panels={DAYS.map((_, d) => ({ id: String(d), label: DAYS[d], node: col(d) }))} />
+      <Panels defaultId={String(dayIdx)} className="sm:grid-cols-4 lg:grid-cols-7" panels={DAYS.map((_, d) => ({ id: String(d), label: DAYS[d], node: col(d) }))} />
       <Modal open={open} onClose={() => setOpen(false)} title="Add class">
         <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (!f.title.trim()) return; void timetableRepo.add({ ...f, day: Number(f.day) }); setOpen(false); setF({ ...f, title: "" }); }}>
           <Field label="Subject"><input className="input" autoFocus value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Field>

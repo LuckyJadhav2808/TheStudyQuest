@@ -18,7 +18,7 @@ import { GenerativeCover } from "@/components/illustrations/GenerativeCover";
 import { StrobiFace } from "@/features/strobi/StrobiFace";
 import { db } from "@/core/db";
 import { emit } from "@/core/events";
-import { examsRepo, flashcardsRepo, habitsRepo, notesRepo, tasksRepo } from "@/core/repos";
+import { buffsRepo, examsRepo, flashcardsRepo, habitsRepo, notesRepo, tasksRepo, timetableRepo } from "@/core/repos";
 import { updateSettings, useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
 import { strobiSay } from "@/features/strobi/toast";
@@ -104,6 +104,29 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
   const xpLeft = Math.max(0, lp.need - lp.into);
   const today = todayKey();
   const logs = useLiveQuery(() => db.studyLogs.where("date").equals(today).toArray(), [today], []);
+  const buffs = useRows(buffsRepo);
+  const classes = useRows(timetableRepo);
+  const exams = useRows(examsRepo);
+  const nowMs = useSyncExternalStore(emptySubscribe, getClientNow, () => 0);
+  const activeBuff = nowMs > 0 ? (buffs ?? []).find((b) => b.expiresAt > nowMs) : undefined;
+  const upNext = useMemo(() => {
+    const now = new Date();
+    const dayIdx = (now.getDay() + 6) % 7;
+    const hm = format(now, "HH:mm");
+    const nextClass = (classes ?? [])
+      .filter((c) => c.day === dayIdx && c.end > hm)
+      .sort((a, b) => a.start.localeCompare(b.start))[0];
+    if (nextClass) {
+      return `${hm >= nextClass.start ? "Now" : "Next"}: ${nextClass.title} · ${nextClass.start}`;
+    }
+    const nextExam = (exams ?? [])
+      .filter((e) => e.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (nextExam) {
+      return `Exam: ${nextExam.title} · ${format(parseISO(nextExam.date), "d MMM")}`;
+    }
+    return null;
+  }, [classes, exams, today]);
   const todayMin = (logs ?? []).filter((l) => !l.deletedAt).reduce((a, l) => a + l.minutes, 0);
   const preset = (mins: number, kind: "focus" | "long") => {
     t.setKind(kind);
@@ -123,7 +146,7 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
       tint="focus"
       hardShadow
       title="Flow Station"
-      subtitle="Pick a block, press start. XP lands when it ends."
+      subtitle={upNext ?? "Pick a block, press start. XP lands when it ends."}
       decorations={
         <div
           aria-hidden
@@ -132,11 +155,18 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
         />
       }
       action={
-        <CurvedCorner>
-          <Link href="/timer" aria-label="Open focus page" className="grid size-8 place-items-center rounded-full bg-surface-inverse text-on-inverse transition-transform duration-150 ease-out hover:scale-105">
-            <ArrowUpRight size={16} weight="bold" />
-          </Link>
-        </CurvedCorner>
+        <div className="flex items-center gap-2">
+          {activeBuff && (
+            <span className="chip !min-h-7 bg-primary text-on-primary text-[13px] font-bold">
+              {activeBuff.kind === "xp" ? "1.5× XP active" : activeBuff.kind === "coin" ? "1.5× Coins active" : "Buff active"}
+            </span>
+          )}
+          <CurvedCorner>
+            <Link href="/timer" aria-label="Open focus page" className="grid size-8 place-items-center rounded-full bg-surface-inverse text-on-inverse transition-transform duration-150 ease-out hover:scale-105">
+              <ArrowUpRight size={16} weight="bold" />
+            </Link>
+          </CurvedCorner>
+        </div>
       }
       className="h-full gap-2"
     >
@@ -187,13 +217,16 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
 }
 
 export function QuestsCard() {
-  const tasks = useRows(tasksRepo) ?? [];
+  const tasks = useRows(tasksRepo);
   const habits = useRows(habitsRepo) ?? [];
   const logs = useLiveQuery(() => db.habitLogs.toArray(), [], []);
   const [tab, setTab] = useState<"active" | "daily">("active");
   const [listRef] = useAutoAnimate<HTMLDivElement>();
   const today = todayKey();
-  const active = tasks.filter((t) => t.status !== "done").sort((a, b) => a.order - b.order);
+  const active = useMemo(
+    () => (tasks ?? []).filter((t) => t.status !== "done").sort((a, b) => a.order - b.order),
+    [tasks]
+  );
 
   const CARD_FILL: Record<string, string> = {
     urgent: "var(--domain-quests-fill)",
@@ -502,7 +535,11 @@ export function LoFiCard() {
 }
 
 export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
-  const notes = (useRows(notesRepo) ?? []).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3);
+  const allNotes = useRows(notesRepo);
+  const notes = useMemo(
+    () => [...(allNotes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3),
+    [allNotes]
+  );
   const cards = useRows(flashcardsRepo) ?? [];
   const now = useSyncExternalStore(emptySubscribe, getClientNow, () => 0);
   const dueCount = now > 0 ? cards.filter((c) => c.due <= now).length : 0;

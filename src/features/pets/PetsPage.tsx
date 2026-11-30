@@ -47,7 +47,12 @@ export function PetsPage() {
             )}
             <span className="relative z-10 flex w-full items-center gap-3">
               <PetSprite species={p.species} stage={p.stage} size={48} />
-              <span className="flex-1 font-bold">{p.name}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-bold">{p.name}</p>
+                <p className="num text-[13px] opacity-75">
+                  Stage {p.stage + 1} · {Math.max(1, 5 - (p.feedings % 5))} feeds to evolve
+                </p>
+              </div>
               {p.active && <span className="chip !min-h-6 text-[13px]">Companion</span>}
             </span>
           </button>

@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, X } from "@phosphor-icons/react";
@@ -195,14 +196,21 @@ export function ExamsPage() {
                   <p className="font-display num text-3xl font-black leading-none">{d < 0 ? "Done" : d}</p>
                 </div>
                 <ProgressBar pct={cov} color={r.c} />
-                <div className="flex items-center justify-between pt-1">
-                  <span className="num text-[11px] text-muted">{Math.round(cov * 100)}% coverage</span>
-                  <button
-                    className="text-[11px] font-semibold text-muted hover:text-[var(--danger-text)]"
-                    onClick={() => void deleteWithUndo(examsRepo, e.id, "exam")}
-                  >
-                    Remove
-                  </button>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="num text-[13px] text-muted">
+                    {e.checklist.filter((c) => c.done).length}/{e.checklist.length} ready ({Math.round(cov * 100)}%)
+                  </span>
+                  <div className="flex items-center gap-3">
+                    <Link href="/notes" className="text-[13px] font-bold text-primary-text hover:underline">
+                      Review notes
+                    </Link>
+                    <button
+                      className="text-[13px] font-semibold text-muted hover:text-[var(--danger-text)]"
+                      onClick={() => void deleteWithUndo(examsRepo, e.id, "exam")}
+                    >
+                      Remove
+                    </button>
+                  </div>
                 </div>
               </div>
             );
