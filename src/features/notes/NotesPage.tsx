@@ -230,7 +230,7 @@ export function NotesPage() {
               ]}
             />
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div className="flex overflow-x-auto no-scrollbar gap-3 pb-1 sm:grid sm:grid-cols-3 lg:grid-cols-5 sm:overflow-visible sm:pb-0">
             {visibleFolders.map((f, idx) => {
               const count = notes.filter((n) => n.folderId === f.id).length;
               const active = folder === f.id;
@@ -239,7 +239,7 @@ export function NotesPage() {
                   key={f.id}
                   type="button"
                   onClick={() => setFolder(active ? "all" : f.id)}
-                  className={`flex flex-col justify-between rounded-2xl border-[1.5px] p-3 text-left transition ${
+                  className={`min-w-[168px] shrink-0 sm:min-w-0 flex flex-col justify-between rounded-2xl border-[1.5px] p-3 text-left transition-colors duration-150 ${
                     CARD_TINTS[idx % CARD_TINTS.length]
                   } ${active ? "border-border-strong ring-2 ring-primary shadow-sm" : "border-border-strong/20 hover:border-border-strong"}`}
                 >
@@ -247,11 +247,11 @@ export function NotesPage() {
                     <span className="grid size-8 place-items-center rounded-xl border border-border-strong/30 bg-surface/80 text-fg">
                       <FolderSimple size={16} weight="duotone" />
                     </span>
-                    <span className="pill bg-surface/80 text-[10px] font-bold num">{count}</span>
+                    <span className="pill bg-surface/80 text-[13px] font-bold num">{count}</span>
                   </div>
                   <div>
                     <p className="truncate text-sm font-extrabold text-fg">{f.name}</p>
-                    <p className="text-[11px] text-muted num">{format(f.updatedAt, "d MMM yyyy")}</p>
+                    <p className="text-[13px] text-muted num">{format(f.updatedAt, "d MMM yyyy")}</p>
                   </div>
                 </button>
               );
@@ -259,7 +259,7 @@ export function NotesPage() {
             <button
               type="button"
               onClick={() => setNewFolder(true)}
-              className="flex min-h-24 flex-col items-center justify-center gap-1.5 rounded-2xl border-[1.5px] border-dashed border-border-strong/40 bg-surface-2/60 p-3 text-xs font-bold text-muted hover:border-border-strong hover:text-fg transition"
+              className="min-w-[152px] shrink-0 sm:min-w-0 flex min-h-24 flex-col items-center justify-center gap-1.5 rounded-2xl border-[1.5px] border-dashed border-border-strong/40 bg-surface-2/60 p-3 text-[13px] font-bold text-muted hover:border-border-strong hover:text-fg transition-colors duration-150"
             >
               <FolderSimple size={18} weight="duotone" />
               <span>New folder</span>
@@ -297,35 +297,25 @@ export function NotesPage() {
           </div>
 
           {filtered.length === 0 ? (
-            <div ref={notesGridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="sm:col-span-2 lg:col-span-3 rounded-2xl border border-line/40 bg-surface-2/50 p-4">
-                <Empty
-                  title="No notes match"
-                  hint="Create a new note or drop a .md file anywhere here."
-                  action={<button className="btn btn-lime btn-sm" onClick={() => void create()}>New note</button>}
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => void create()}
-                className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-border-strong/40 bg-surface-2/60 p-4 text-xs font-bold text-muted hover:border-border-strong hover:text-fg transition"
-              >
-                <Plus size={20} weight="bold" />
-                <span>New Note</span>
-              </button>
+            <div ref={notesGridRef} className="rounded-2xl border border-line/40 bg-surface-2/50 p-6">
+              <Empty
+                title="No notes match"
+                hint="Create a new note or drop a .md file anywhere here."
+                action={<button className="btn btn-lime btn-sm !min-h-[44px] sm:!min-h-8" onClick={() => void create()}>New note</button>}
+              />
             </div>
           ) : (
             <div ref={notesGridRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               {filtered.map((n, idx) => (
                 <div
                   key={n.id}
-                  className={`group flex flex-col justify-between rounded-2xl border-[1.5px] border-border-strong/20 p-3.5 transition hover:border-border-strong hover:shadow-xs ${
+                  className={`group flex flex-col justify-between rounded-2xl border-[1.5px] border-border-strong/20 p-3.5 transition-colors duration-150 hover:border-border-strong hover:shadow-xs ${
                     CARD_TINTS[idx % CARD_TINTS.length]
                   }`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <span className="text-[11px] font-bold text-muted num">
+                      <span className="text-[13px] font-bold text-muted num">
                         {format(n.updatedAt, "d MMM yyyy")}
                       </span>
                       <div className="flex items-center gap-0.5">
@@ -333,25 +323,25 @@ export function NotesPage() {
                           type="button"
                           aria-label={n.pinned ? "Unpin" : "Pin"}
                           onClick={() => void notesRepo.update(n.id, { pinned: !n.pinned })}
-                          className="grid size-6 place-items-center rounded-full hover:bg-surface/80 transition"
+                          className="grid size-9 sm:size-7 place-items-center rounded-full hover:bg-surface/80 transition-colors"
                         >
-                          <PushPin size={13} weight={n.pinned ? "fill" : "regular"} />
+                          <PushPin size={14} weight={n.pinned ? "fill" : "regular"} />
                         </button>
                         <button
                           type="button"
                           aria-label="Rename note"
                           onClick={() => setRename(n.id)}
-                          className="grid size-6 place-items-center rounded-full hover:bg-surface/80 transition"
+                          className="grid size-9 sm:size-7 place-items-center rounded-full hover:bg-surface/80 transition-colors"
                         >
-                          <PencilSimple size={13} />
+                          <PencilSimple size={14} />
                         </button>
                         <button
                           type="button"
                           aria-label="Delete note"
                           onClick={() => void deleteWithUndo(notesRepo, n.id, "note")}
-                          className="grid size-6 place-items-center rounded-full hover:bg-surface/80 transition"
+                          className="grid size-9 sm:size-7 place-items-center rounded-full hover:bg-surface/80 transition-colors"
                         >
-                          <Trash size={13} />
+                          <Trash size={14} />
                         </button>
                       </div>
                     </div>

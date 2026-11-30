@@ -592,18 +592,18 @@ export function NoteEditor({
       </div>
 
       {/* Compact Metadata Strip: Edited date + Inline Tags */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted pb-1 shrink-0">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-muted pb-1 shrink-0">
         <span className="inline-flex items-center gap-1.5 font-medium num">
-          <Clock size={13} />
+          <Clock size={14} />
           Edited {format(note.updatedAt, "d MMM, HH:mm")}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Tag size={13} />
+          <Tag size={14} />
           {note.tags.map((t) =>
             locked ? (
               <span
                 key={t}
-                className="rounded-full bg-[var(--domain-notes-tint)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--domain-notes-text)]"
+                className="rounded-full bg-[var(--domain-notes-tint)] px-2.5 py-0.5 text-[13px] font-bold text-[var(--domain-notes-text)]"
               >
                 #{t}
               </span>
@@ -613,7 +613,7 @@ export function NoteEditor({
                 type="button"
                 title="Click to remove tag"
                 onClick={() => void notesRepo.update(note.id, { tags: note.tags.filter((x) => x !== t) })}
-                className="rounded-full bg-[var(--domain-notes-tint)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--domain-notes-text)] hover:opacity-75 transition"
+                className="rounded-full bg-[var(--domain-notes-tint)] px-2.5 py-0.5 text-[13px] font-bold text-[var(--domain-notes-text)] hover:opacity-75 transition-opacity"
               >
                 #{t} ×
               </button>
@@ -622,7 +622,7 @@ export function NoteEditor({
           {!locked && addingTag ? (
             <input
               autoFocus
-              className="w-24 rounded-full border border-border-strong bg-surface px-2.5 py-0.5 text-[11px] font-bold text-fg outline-none"
+              className="w-28 rounded-full border border-border-strong bg-surface px-2.5 py-0.5 text-[13px] font-bold text-fg outline-none"
               placeholder="tag..."
               value={tagDraft}
               onChange={(e) => setTagDraft(e.target.value)}
@@ -636,18 +636,18 @@ export function NoteEditor({
             <button
               type="button"
               onClick={() => setAddingTag(true)}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-line px-2 py-0.5 text-[11px] font-bold text-muted hover:border-border-strong hover:text-fg transition"
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-line px-2.5 py-0.5 text-[13px] font-bold text-muted hover:border-border-strong hover:text-fg transition-colors"
             >
-              <Plus size={10} weight="bold" /> Add tag
+              <Plus size={11} weight="bold" /> Add tag
             </button>
           ) : null}
-          {!locked && suggestedTags.map((st) => (
+          {!locked && (addingTag || note.tags.length === 0) && suggestedTags.map((st) => (
             <button
               key={st}
               type="button"
               title="Suggested tag from note content"
               onClick={() => void notesRepo.update(note.id, { tags: [...note.tags, st] })}
-              className="rounded-full border border-dashed border-border-strong/30 bg-surface px-2 py-0.5 text-[10px] font-bold text-muted hover:border-border-strong hover:text-fg transition"
+              className="rounded-full border border-dashed border-border-strong/30 bg-surface px-2.5 py-0.5 text-[13px] font-bold text-muted hover:border-border-strong hover:text-fg transition-colors"
             >
               + #{st}
             </button>
@@ -990,7 +990,7 @@ export function NoteEditor({
             setBubble(null);
           }
         }}
-        className="relative scroll-thin min-h-48 sm:min-h-0 flex-1 overflow-y-auto rounded-[24px] border-[1.5px] border-line bg-surface text-fg px-4 sm:px-10 py-3.5 sm:py-5 shadow-2xs transition focus-within:border-border-strong"
+        className="relative scroll-thin min-h-48 sm:min-h-0 flex-1 overflow-y-auto rounded-[24px] border-[1.5px] border-line bg-surface text-fg px-4 sm:px-10 py-4 sm:py-6 shadow-2xs transition-colors focus-within:border-border-strong [&_.tiptap]:mx-auto [&_.tiptap]:max-w-[760px] [&_.prose-sq]:mx-auto [&_.prose-sq]:max-w-[760px]"
       >
         {mode === "rich" && editor && bubble && (
           <div
