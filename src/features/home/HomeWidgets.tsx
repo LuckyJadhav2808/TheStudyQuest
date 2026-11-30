@@ -110,12 +110,27 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
     t.setMins(kind, mins);
   };
 
+  const hour = new Date().getHours();
+  const timeGlow =
+    hour < 12
+      ? "radial-gradient(circle at 18% 15%, var(--domain-focus-tint), transparent 58%)"
+      : hour < 17
+      ? "radial-gradient(circle at 18% 15%, var(--domain-quests-tint), transparent 58%)"
+      : "radial-gradient(circle at 18% 15%, var(--domain-notes-tint), transparent 58%)";
+
   return (
     <HeroCard
       tint="focus"
       hardShadow
       title="Flow Station"
       subtitle="Pick a block, press start. XP lands when it ends."
+      decorations={
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0 opacity-70"
+          style={{ backgroundImage: timeGlow }}
+        />
+      }
       action={
         <CurvedCorner>
           <Link href="/timer" aria-label="Open focus page" className="grid size-8 place-items-center rounded-full bg-surface-inverse text-on-inverse transition-transform duration-150 ease-out hover:scale-105">
@@ -323,7 +338,7 @@ export function VelocityCard() {
       action={
         <div className="flex items-center gap-2">
           {!allEmpty && (
-            <span className="hidden sm:inline-flex rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-bold num">
+            <span className="hidden sm:inline-flex rounded-full bg-soft px-2.5 py-0.5 text-[13px] font-bold num text-fg">
               {deltaMin >= 0 ? `+${deltaMin}m` : `${deltaMin}m`} vs yest
             </span>
           )}
@@ -521,10 +536,10 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
       className="h-full gap-1 overflow-hidden bg-[var(--domain-notes-tint)]"
     >
       {notes.length === 0 ? (
-        <div className="flex h-full items-center justify-between gap-3 rounded-2xl border border-dashed border-line/40 bg-surface/60 px-4 py-2">
+          <div className="flex h-full items-center justify-between gap-3 border-t border-line/30 pt-3">
           <div className="min-w-0">
             <p className="font-display text-sm font-extrabold">No notes yet</p>
-            <p className="text-[11px] text-muted truncate">Quick markdown & KaTeX notes.</p>
+            <p className="text-[13px] text-muted truncate">Quick markdown and KaTeX notes.</p>
           </div>
           <Link href="/notes" className="btn btn-lime btn-sm shrink-0">Write one</Link>
         </div>
@@ -534,7 +549,7 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
             <Link
               key={n.id}
               href={`/notes?id=${n.id}`}
-              className="absolute top-1 w-[55%] rounded-[18px] border-[1.5px] border-line bg-soft/90 p-2.5 shadow-sm transition hover:z-10 hover:-translate-y-1"
+              className="absolute top-1 w-[55%] rounded-[16px] border-[1.5px] border-line bg-soft/90 p-2.5 shadow-sm transition-transform duration-150 ease-out hover:z-10 hover:-translate-y-1 active:scale-[0.985]"
               style={{
                 left: `${i * 22}%`,
                 transform: `rotate(${(i - 1) * 5}deg)`,

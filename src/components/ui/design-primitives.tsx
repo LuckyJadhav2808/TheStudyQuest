@@ -69,7 +69,7 @@ export function HeroCard({
           : rest.blob
       }
       className={cn(
-        "h-full !rounded-[40px]",
+        "h-full !rounded-[28px]",
         TINT_CLASS[tint],
         hardShadow && "!shadow-[var(--shadow-hard)]",
         className
@@ -107,13 +107,13 @@ export function StatChip({
         className
       )}
     >
-      <span className="text-[11px] font-extrabold uppercase tracking-wider text-muted leading-none">
+      <span className="text-[13px] font-semibold text-muted leading-none">
         {label}
       </span>
       <span className={cn("font-display num mt-1 font-extrabold leading-none text-fg", valCls)}>
         {value}
       </span>
-      {sub && <span className="mt-1 text-[11px] text-muted truncate">{sub}</span>}
+      {sub && <span className="mt-1 text-[13px] text-muted truncate">{sub}</span>}
     </div>
   );
 }

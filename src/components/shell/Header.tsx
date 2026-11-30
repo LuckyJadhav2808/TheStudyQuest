@@ -162,6 +162,7 @@ export function Header() {
                 strokeLinecap="round"
                 strokeDasharray={2 * Math.PI * 10}
                 strokeDashoffset={2 * Math.PI * 10 * (1 - xpRatio)}
+                className="transition-[stroke-dashoffset] duration-300 ease-out"
               />
             </svg>
             <Lightning size={11} weight="fill" className="text-violet relative z-10" />

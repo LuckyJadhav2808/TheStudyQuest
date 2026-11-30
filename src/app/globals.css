@@ -120,9 +120,9 @@
   --font-display: var(--font-bricolage), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains), ui-monospace, monospace;
-  --radius-card: 36px;
-  --radius-hero: 40px;
-  --radius-tile: 28px;
+  --radius-card: 28px;
+  --radius-hero: 28px;
+  --radius-tile: 16px;
 }
 
 /* ---------- Runtime Semantic Role Tokens ---------- */
@@ -255,19 +255,19 @@
 /* Dark Mode: Obsidian Orange (#000000, #333333, #646464, #A7A7A7, #F9F9F9, #E85002) */
 [data-theme="obsidian"],
 [data-theme="ink"] {
-  --bg: #000000;
-  --surface: #141414;
-  --surface-2: #242424;
-  --surface-inverse: #1a1a1a;
+  --bg: oklch(0.14 0.006 60);
+  --surface: oklch(0.18 0.008 60);
+  --surface-2: oklch(0.22 0.01 60);
+  --surface-inverse: oklch(0.20 0.008 60);
   --on-inverse: #f9f9f9;
   --ink: #f9f9f9;
-  --ink-muted: #a7a7a7;
-  --ink-soft: #646464;
-  --line: rgba(255, 255, 255, 0.14);
-  --border-strong: rgba(255, 255, 255, 0.36);
+  --ink-muted: #b3b3b3;
+  --ink-soft: #757575;
+  --line: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
   --line-w: 1px;
-  --shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.9);
-  --shadow-hard: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 0 0 1px rgba(255, 255, 255, 0.1), 0 18px 40px -16px rgba(0, 0, 0, 0.92);
+  --shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.7);
+  --shadow-hard: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 18px 40px -16px rgba(0, 0, 0, 0.72);
 
   --primary: #cf4300;
   --on-primary: #ffffff;
@@ -284,22 +284,22 @@
   --accent-5: #f45b93;
   --accent-6: #4da6ff;
 
-  --domain-focus-tint: #26140a;
+  --domain-focus-tint: rgba(232, 80, 2, 0.14);
   --domain-focus-fill: #e85002;
   --domain-focus-text: #ff9c66;
-  --domain-notes-tint: #1f1b24;
+  --domain-notes-tint: rgba(167, 139, 250, 0.13);
   --domain-notes-fill: #a7a7a7;
   --domain-notes-text: #e0e0e0;
-  --domain-quests-tint: #29130b;
+  --domain-quests-tint: rgba(241, 96, 1, 0.14);
   --domain-quests-fill: #f16001;
   --domain-quests-text: #ffb085;
-  --domain-stats-tint: #141c1b;
+  --domain-stats-tint: rgba(44, 229, 181, 0.12);
   --domain-stats-fill: #2ce5b5;
   --domain-stats-text: #8ff7dc;
-  --domain-play-tint: #261419;
+  --domain-play-tint: rgba(244, 91, 147, 0.13);
   --domain-play-fill: #e85002;
   --domain-play-text: #ffa375;
-  --domain-tools-tint: #171717;
+  --domain-tools-tint: rgba(77, 166, 255, 0.12);
   --domain-tools-fill: #a7a7a7;
   --domain-tools-text: #d6d6d6;
 
