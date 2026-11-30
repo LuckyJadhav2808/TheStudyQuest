@@ -48,12 +48,12 @@ export function PetsPage() {
             <span className="relative z-10 flex w-full items-center gap-3">
               <PetSprite species={p.species} stage={p.stage} size={48} />
               <span className="flex-1 font-bold">{p.name}</span>
-              {p.active && <span className="chip !min-h-6 text-[11px]">Companion</span>}
+              {p.active && <span className="chip !min-h-6 text-[13px]">Companion</span>}
             </span>
           </button>
         ))}
-        <p className="pt-2 text-xs font-bold text-muted">Adopt an egg (100 coins{pets.length === 0 ? ", first one free" : ""})</p>
-        <div className="grid grid-cols-2 gap-2">{SPECIES.map((s) => <button key={s.id} className="tile flex items-center gap-2 text-left text-sm font-bold hover:bg-[var(--domain-play-tint)]/50 transition" disabled={pets.length > 0 && g.coins < EGG_COST} onClick={() => void adoptEgg(s.id, s.name, pets.length === 0)}><PetSprite species={s.id} stage={0} size={36} />{s.name}<span className="text-[11px] font-normal text-muted">{s.kind}</span></button>)}</div>
+        <p className="pt-2 text-[13px] font-bold text-muted">Adopt an egg (100 coins{pets.length === 0 ? ", first one free" : ""})</p>
+        <div className="grid grid-cols-2 gap-2">{SPECIES.map((s) => <button key={s.id} className="tile !min-h-[44px] sm:!min-h-9 flex items-center gap-2 text-left text-sm font-bold hover:bg-[var(--domain-play-tint)]/50 transition-colors duration-150" disabled={pets.length > 0 && g.coins < EGG_COST} onClick={() => void adoptEgg(s.id, s.name, pets.length === 0)}><PetSprite species={s.id} stage={0} size={36} />{s.name}<span className="text-[13px] font-normal text-muted">{s.kind}</span></button>)}</div>
       </div>
     </BentoCard>
   );
@@ -62,7 +62,7 @@ export function PetsPage() {
       tint="play"
       hardShadow
       title={cur ? "Habitat" : undefined}
-      action={cur && !cur.active ? <button className="btn btn-sm" onClick={async () => { for (const p of pets) await petsRepo.update(p.id, { active: p.id === cur.id }); }}>Make companion</button> : undefined}
+      action={cur && !cur.active ? <button className="btn btn-sm !min-h-[44px] sm:!min-h-9 text-[13px]" onClick={async () => { for (const p of pets) await petsRepo.update(p.id, { active: p.id === cur.id }); }}>Make companion</button> : undefined}
       scrollable
       className="h-full"
     >

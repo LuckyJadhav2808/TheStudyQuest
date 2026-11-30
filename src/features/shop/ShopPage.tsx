@@ -1,12 +1,12 @@
 "use client";
 import { useLiveQuery } from "dexie-react-hooks";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { Gift } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
 import { EmptyState, HeroCard } from "@/components/ui/design-primitives";
-import { Badge, PageFrame } from "@/components/ui/misc";
+import { Badge, PageFrame, Segmented } from "@/components/ui/misc";
 import { db } from "@/core/db";
 import { gameRepo, inventoryRepo } from "@/core/repos";
 import { useGame } from "@/core/settings";
@@ -54,15 +54,22 @@ export function ShopPage() {
     if (!equipped) for (const r of inv) if (getItem(r.itemId)?.cat === cat && r.equipped) await inventoryRepo.update(r.id, { equipped: false });
     await inventoryRepo.update(id, { equipped: !equipped });
   };
+  const reduceMotion = useReducedMotion();
   const store = (
     <HeroCard tint="play" hardShadow title="Catalog" subtitle={`${g.coins} coins`} className="h-full" bodyClassName="gap-3">
-      <div className="no-scrollbar flex shrink-0 gap-2 overflow-x-auto">{CATS.map((c) => <button key={c} className={`chip capitalize ${c === cat ? "bg-surface-inverse text-on-inverse" : ""}`} onClick={() => setCat(c)}>{c}</button>)}</div>
+      <div className="no-scrollbar shrink-0 overflow-x-auto">
+        <Segmented<ShopCat>
+          value={cat}
+          onChange={setCat}
+          options={CATS.map((c) => ({ value: c, label: c.charAt(0).toUpperCase() + c.slice(1) }))}
+        />
+      </div>
       <div className="scroll-thin grid min-h-0 flex-1 content-start gap-3 sm:grid-cols-2">
         {SHOP.filter((s) => s.cat === cat).map((s) => { const owned = inv.some((i) => i.itemId === s.id); return (
           <div key={s.id} className="tile flex flex-col gap-2 border-l-4 bg-surface" style={{ borderLeftColor: RARITY[s.rarity].color }}>
             <div className="flex items-start justify-between"><p className="font-bold">{s.name}</p><Badge color={RARITY[s.rarity].color} className="!text-on-inverse">{RARITY[s.rarity].label}</Badge></div>
-            <p className="text-xs text-muted">{s.desc}</p>
-            <button className="btn btn-sm btn-lime self-start" disabled={owned && s.cat !== "food"} onClick={() => void buy(s)}>{owned && s.cat !== "food" ? "Owned" : `Buy · ${s.price}`}</button>
+            <p className="text-[13px] text-muted">{s.desc}</p>
+            <button className="btn btn-sm btn-lime !min-h-[44px] sm:!min-h-8 text-[13px] self-start" disabled={owned && s.cat !== "food"} onClick={() => void buy(s)}>{owned && s.cat !== "food" ? "Owned" : `Buy · ${s.price}`}</button>
           </div>
         ); })}
       </div>
@@ -70,15 +77,15 @@ export function ShopPage() {
   );
   const side = (
     <div className="flex h-full min-h-0 flex-col gap-4">
-      <BentoCard title="Mystery chest" subtitle={`${GACHA_COST} coins per chest`} autoHeight className="shrink-0 surface-inverse" bodyClassName="items-center gap-3 text-center">
-        <motion.div animate={opening ? { rotate: [0, -12, 12, -12, 12, 0], scale: [1, 1.1, 1] } : {}} transition={{ duration: 1 }} className="grid size-24 place-items-center rounded-[28px] border-[1.5px] border-border-strong bg-[var(--domain-play-fill)] text-on-primary"><Gift size={52} weight="duotone" /></motion.div>
-        {roll && <div className="pop-in" role="status"><p className="font-display text-xl">{roll.item.name}</p><Badge color={RARITY[roll.item.rarity].color} className="!text-on-inverse">{RARITY[roll.item.rarity].label}</Badge>{roll.dupe && <p className="text-xs text-muted">Duplicate. Refunded {Math.round(roll.item.price / 2)} coins.</p>}</div>}
-        <button className="btn btn-lime" disabled={opening} onClick={() => void open()}>{opening ? "Opening..." : "Open chest"}</button>
+      <BentoCard title="Mystery chest" subtitle={`${GACHA_COST} coins per chest`} autoHeight className="shrink-0" bodyClassName="items-center gap-3 text-center">
+        <motion.div animate={opening && !reduceMotion ? { rotate: [0, -12, 12, -12, 12, 0], scale: [1, 1.1, 1] } : {}} transition={{ duration: 1 }} className="grid size-24 place-items-center rounded-[28px] border-[1.5px] border-border-strong bg-[var(--domain-play-fill)] text-on-primary"><Gift size={52} weight="duotone" /></motion.div>
+        {roll && <div className="pop-in" role="status"><p className="font-display text-xl">{roll.item.name}</p><Badge color={RARITY[roll.item.rarity].color} className="!text-on-inverse">{RARITY[roll.item.rarity].label}</Badge>{roll.dupe && <p className="text-[13px] text-muted">Duplicate. Refunded {Math.round(roll.item.price / 2)} coins.</p>}</div>}
+        <button className="btn btn-lime !min-h-[44px] sm:!min-h-9 text-[13px]" disabled={opening} onClick={() => void open()}>{opening ? "Opening..." : "Open chest"}</button>
       </BentoCard>
       <BentoCard title="Inventory" className="flex-1 min-h-0">
         <div className="scroll-thin min-h-0 flex-1 space-y-2">
           {inv.length === 0 && <EmptyState title="Nothing yet" hint="Buy gear or open a chest above." mood="idle" />}
-          {inv.map((i) => { const it = getItem(i.itemId); if (!it) return null; return <div key={i.id} className="tile flex items-center gap-2 !py-2"><span className="size-3 rounded-full" style={{ background: RARITY[it.rarity].color }} /><span className="flex-1 text-sm font-bold">{it.name}{it.cat === "food" && ` x${i.qty}`}</span>{it.cat !== "food" && <button className={`chip !min-h-7 text-xs ${i.equipped ? "bg-primary text-on-primary" : ""}`} aria-pressed={i.equipped} onClick={() => void toggle(i.id, i.equipped, it.cat)}>{i.equipped ? "Equipped" : "Equip"}</button>}</div>; })}
+          {inv.map((i) => { const it = getItem(i.itemId); if (!it) return null; return <div key={i.id} className="tile flex items-center gap-2 !py-2"><span className="size-3 rounded-full" style={{ background: RARITY[it.rarity].color }} /><span className="flex-1 text-sm font-bold">{it.name}{it.cat === "food" && ` x${i.qty}`}</span>{it.cat !== "food" && <button className={`chip !min-h-[44px] sm:!min-h-8 text-[13px] ${i.equipped ? "bg-primary text-on-primary" : ""}`} aria-pressed={i.equipped} onClick={() => void toggle(i.id, i.equipped, it.cat)}>{i.equipped ? "Equipped" : "Equip"}</button>}</div>; })}
         </div>
       </BentoCard>
     </div>

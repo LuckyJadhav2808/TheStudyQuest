@@ -49,12 +49,12 @@ export function SkillsPage() {
     </HeroCard>
   );
   const detail = (
-    <BentoCard title={sel.name} subtitle={`${sel.branch} branch`} className="h-full surface-inverse" bodyClassName="gap-3 justify-between">
+    <BentoCard title={sel.name} subtitle={`${sel.branch} branch`} className="h-full" bodyClassName="gap-3 justify-between">
       <div className="space-y-2">
         <p className="text-sm">{sel.desc}</p>
-        <p className="text-xs text-muted">Cost: {sel.cost} point{sel.cost > 1 ? "s" : ""}. {sel.requires.length ? `Requires ${sel.requires.map((r) => SKILLS.find((x) => x.id === r)?.name).join(", ")}.` : "No prerequisites."}</p>
+        <p className="text-[13px] text-muted">Cost: {sel.cost} point{sel.cost > 1 ? "s" : ""}. {sel.requires.length ? `Requires ${sel.requires.map((r) => SKILLS.find((x) => x.id === r)?.name).join(", ")}.` : "No prerequisites."}</p>
       </div>
-      <button className="btn btn-lime self-start" disabled={!avail(sel)} onClick={() => void unlock(sel)}>{has(sel.id) ? "Unlocked" : "Unlock"}</button>
+      <button className="btn btn-lime !min-h-[44px] sm:!min-h-9 text-[13px] self-start" disabled={!avail(sel)} onClick={() => void unlock(sel)}>{has(sel.id) ? "Unlocked" : "Unlock"}</button>
     </BentoCard>
   );
   return (

@@ -18,7 +18,7 @@ function Board() {
   return (
     <BentoCard
       title="Leaderboard"
-      action={<span className="chip !min-h-7 text-[11px] font-bold num">{used}/{DAILY_CAP} coins</span>}
+      action={<span className="chip !min-h-7 text-[13px] font-bold num">{used}/{DAILY_CAP} coins</span>}
       className="h-full"
     >
       <div className="flex h-full min-h-0 flex-col gap-3">
@@ -29,12 +29,12 @@ function Board() {
           ) : (
             ([["trivia", "Trivia Dungeon"], ["petcatch", "Pet Catch"]] as const).map(([k, l]) => (
               <div key={k}>
-                <p className="mb-1 text-xs font-extrabold uppercase tracking-wider text-muted">{l}</p>
+                <p className="mb-1 text-[13px] font-bold text-muted">{l}</p>
                 {top(k).length === 0 ? (
-                  <p className="text-xs text-muted">No runs yet.</p>
+                  <p className="text-[13px] text-muted">No runs yet.</p>
                 ) : (
                   top(k).map((r, i) => (
-                    <div key={r.id} className="tile mb-1 flex justify-between !py-1.5 text-xs">
+                    <div key={r.id} className="tile mb-1 flex justify-between !py-1.5 text-[13px]">
                       <span className="font-bold">#{i + 1}</span>
                       <span className="num font-bold">{r.score}</span>
                     </div>
