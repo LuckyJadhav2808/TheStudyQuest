@@ -16,8 +16,6 @@ function greeting(): string {
   return h < 5 ? "Burning the midnight oil" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
-const hue = (s: string) => [...s].reduce((a, c) => a + c.charCodeAt(0) * 7, 0) % 360;
-
 export function Header() {
   const s = useSettings();
   const g = useGame();

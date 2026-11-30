@@ -6,7 +6,7 @@ import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
 import { EmptyState } from "@/components/ui/design-primitives";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Empty, PageFrame, ProgressBar } from "@/components/ui/misc";
+import { PageFrame, ProgressBar } from "@/components/ui/misc";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/fields";
 import { emit } from "@/core/events";

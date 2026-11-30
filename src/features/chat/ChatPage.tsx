@@ -1,5 +1,4 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Microphone, PaperPlaneTilt, Plus, SpeakerHigh, Trash } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";

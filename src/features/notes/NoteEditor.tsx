@@ -18,7 +18,7 @@ import imageCompression from "browser-image-compression";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { format } from "date-fns";
-import { ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, Code, Columns, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, Quotes, Table as TableIcon, TextB, TextItalic, TextHTwo, Graph, CaretDown, Sparkle, Plus, Clock, Tag, Trash, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, Code, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, Quotes, Table as TableIcon, TextB, TextItalic, TextHTwo, Graph, Sparkle, Plus, Clock, Tag, Trash, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
 
 const lowlight = createLowlight(common);
 import { Segmented } from "@/components/ui/misc";
@@ -69,6 +69,8 @@ export function NoteEditor({
   const [mermaid, setMermaid] = useState(false);
   const [mathOpen, setMathOpen] = useState(false);
   const [plotOpen, setPlotOpen] = useState(false);
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [tableHover, setTableHover] = useState<{ r: number; c: number }>({ r: 3, c: 3 });
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFmt, setExportFmt] = useState<"html" | "print" | "docx" | "pptx" | "md" | "txt">("html");
   const [exportTheme, setExportTheme] = useState<ExportTheme>(() =>
@@ -677,8 +679,7 @@ export function NoteEditor({
               {tb("Task list", <ListChecks size={16} />, () => c?.toggleTaskList().run(), editor.isActive("taskList"))}
               {tb("Quote", <Quotes size={16} />, () => c?.toggleBlockquote().run(), editor.isActive("blockquote"))}
               {tb("Code block", <Code size={16} />, () => c?.toggleCodeBlock().run(), editor.isActive("codeBlock"))}
-              {tb("Table", <TableIcon size={16} />, () => c?.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())}
-              {tb("Comparison table", <Columns size={16} />, () => c?.insertContent("<table><thead><tr><th>Feature</th><th>Option A</th><th>Option B</th></tr></thead><tbody><tr><td>Summary</td><td></td><td></td></tr><tr><td>Pros</td><td></td><td></td></tr><tr><td>Cons</td><td></td><td></td></tr></tbody></table><p></p>").run())}
+              {tb("Table grid & presets", <TableIcon size={16} />, () => setTablePickerOpen((v) => !v), tablePickerOpen)}
             </>
           )}
           <label
@@ -789,6 +790,81 @@ export function NoteEditor({
           </button>
         </div>
       </div>
+
+      {mode === "rich" && tablePickerOpen && !locked && (
+        <div
+          className="flex flex-wrap items-start gap-4 rounded-2xl border border-line/40 bg-surface p-3 shadow-sm shrink-0"
+          aria-label="Insert table"
+        >
+          <div>
+            <p className="text-[11px] font-bold text-fg mb-1.5">
+              Insert {tableHover.r} × {tableHover.c} table
+            </p>
+            <div
+              className="grid grid-cols-8 gap-1"
+              onMouseLeave={() => setTableHover({ r: 3, c: 3 })}
+            >
+              {Array.from({ length: 64 }, (_, idx) => {
+                const r = Math.floor(idx / 8) + 1;
+                const col = (idx % 8) + 1;
+                const active = r <= tableHover.r && col <= tableHover.c;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    aria-label={`Insert ${r} by ${col} table`}
+                    onMouseEnter={() => setTableHover({ r, c: col })}
+                    onClick={() => {
+                      c?.insertTable({ rows: r, cols: col, withHeaderRow: true }).run();
+                      setTablePickerOpen(false);
+                    }}
+                    className={`size-4 rounded-[3px] border transition ${
+                      active
+                        ? "border-primary bg-[var(--domain-notes-tint)]"
+                        : "border-line/60 bg-soft/40 hover:border-border-strong"
+                    }`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted">Student presets</p>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                {
+                  label: "Comparison",
+                  html: "<table><thead><tr><th>Feature</th><th>Option A</th><th>Option B</th></tr></thead><tbody><tr><td>Summary</td><td></td><td></td></tr><tr><td>Pros</td><td></td><td></td></tr><tr><td>Cons</td><td></td><td></td></tr></tbody></table><p></p>",
+                },
+                {
+                  label: "Formula Sheet",
+                  html: "<table><thead><tr><th>Concept</th><th>Formula</th><th>Variables / Units</th></tr></thead><tbody><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></tbody></table><p></p>",
+                },
+                {
+                  label: "Pros & Cons",
+                  html: "<table><thead><tr><th>Pros</th><th>Cons</th></tr></thead><tbody><tr><td></td><td></td></tr><tr><td></td><td></td></tr></tbody></table><p></p>",
+                },
+                {
+                  label: "Study Schedule",
+                  html: "<table><thead><tr><th>Day</th><th>Topic</th><th>Goal</th><th>Done</th></tr></thead><tbody><tr><td>Mon</td><td></td><td></td><td></td></tr><tr><td>Tue</td><td></td><td></td><td></td></tr></tbody></table><p></p>",
+                },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    c?.insertContent(preset.html).run();
+                    setTablePickerOpen(false);
+                  }}
+                  className="chip !min-h-7 !px-2.5 text-xs font-bold bg-soft/60 hover:bg-[var(--domain-notes-tint)]"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {mode === "rich" && inTable && (
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 shrink-0" aria-label="Table controls">
@@ -1102,6 +1178,14 @@ export function NoteEditor({
             setBoth(content + b);
             strobiToast("saved", { what: "diagram" });
           }
+        }}
+        onInsertImage={(dataUrl, alt) => {
+          if (mode === "rich" && editor) {
+            editor.chain().focus().setImage({ src: dataUrl, alt }).run();
+          } else {
+            insertSource(`\n![${alt}](${dataUrl})\n`);
+          }
+          strobiToast("saved", { what: "diagram" });
         }}
       />
 

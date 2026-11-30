@@ -169,9 +169,9 @@ export const SLASH_ITEMS: SlashItem[] = [
   {
     id: "mermaid",
     title: "Diagram Builder",
-    subtitle: "Visual drag-and-drop flowchart or Mermaid",
+    subtitle: "Excalidraw visual canvas or Mermaid templates",
     category: "Block",
-    keywords: ["mermaid", "diagram", "chart", "flow", "xyflow"],
+    keywords: ["mermaid", "diagram", "chart", "flow", "excalidraw", "mindmap"],
     command: ({ editor, range, openMermaid }) => {
       editor.chain().focus().deleteRange(range).run();
       openMermaid?.();

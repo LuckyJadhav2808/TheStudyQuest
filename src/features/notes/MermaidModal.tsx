@@ -1,75 +1,75 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ReactFlow,
-  Background,
-  Controls,
-  addEdge,
-  useNodesState,
-  useEdgesState,
-  type Connection,
-  type Edge,
-  type Node,
-} from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
+import "@excalidraw/excalidraw/index.css";
+import { useEffect, useRef, useState } from "react";
+import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/misc";
 import { renderMermaid } from "@/lib/markdown";
 
-const SAMPLE = "graph TD\n  A[Read] --> B{Understood?}\n  B -- yes --> C[Practice]\n  B -- no --> A";
-
-const INITIAL_NODES: Node[] = [
-  { id: "n1", position: { x: 180, y: 20 }, data: { label: "Read concept", shape: "rect" } },
-  { id: "n2", position: { x: 180, y: 120 }, data: { label: "Understood?", shape: "diamond" } },
-  { id: "n3", position: { x: 70, y: 230 }, data: { label: "Practice problems", shape: "round" } },
-  { id: "n4", position: { x: 290, y: 230 }, data: { label: "Review notes", shape: "rect" } },
+const MERMAID_TEMPLATES: { label: string; code: string }[] = [
+  {
+    label: "Flowchart",
+    code: "graph TD\n  A[Read Chapter] --> B{Understood?}\n  B -- Yes --> C[Solve Practice Problems]\n  B -- No --> D[Review Summary Notes]\n  D --> B",
+  },
+  {
+    label: "Mindmap",
+    code: "mindmap\n  root((Study Topic))\n    Core Concepts\n      Definition\n      Key Formula\n    Examples\n      Case A\n      Case B\n    Exam Tips",
+  },
+  {
+    label: "Timeline",
+    code: "timeline\n  title Study & Revision Plan\n  Week 1 : Read Chapters 1-3 : Make Summary\n  Week 2 : Practice Past Papers : Flashcards\n  Week 3 : Timed Mock Exam : Final Review",
+  },
+  {
+    label: "Sequence",
+    code: "sequenceDiagram\n  participant Client\n  participant Server\n  participant DB\n  Client->>Server: Request data\n  Server->>DB: Query records\n  DB-->>Server: Rows\n  Server-->>Client: JSON Response",
+  },
+  {
+    label: "ER Diagram",
+    code: "erDiagram\n  STUDENT ||--o{ ENROLLMENT : registers\n  COURSE ||--o{ ENROLLMENT : contains\n  STUDENT {\n    string name\n    int id\n  }",
+  },
+  {
+    label: "Class",
+    code: "classDiagram\n  class Animal {\n    +String name\n    +speak()\n  }\n  class Dog {\n    +bark()\n  }\n  Animal <|-- Dog",
+  },
+  {
+    label: "Pie Chart",
+    code: 'pie title Weekly Study Time\n  "Problem Solving" : 45\n  "Reading & Notes" : 30\n  "Flashcards" : 25',
+  },
 ];
 
-const INITIAL_EDGES: Edge[] = [
-  { id: "e1-2", source: "n1", target: "n2" },
-  { id: "e2-3", source: "n2", target: "n3", label: "Yes" },
-  { id: "e2-4", source: "n2", target: "n4", label: "No" },
-];
-
-function graphToMermaid(nodes: Node[], edges: Edge[]): string {
-  const esc = (s: string) => s.replace(/"/g, "'").replace(/\n/g, " ");
-  const nodeLines = nodes.map((n) => {
-    const label = esc(String(n.data?.label ?? n.id));
-    const shape = n.data?.shape;
-    if (shape === "diamond") return `  ${n.id}{"${label}"}`;
-    if (shape === "round") return `  ${n.id}("${label}")`;
-    return `  ${n.id}["${label}"]`;
-  });
-  const edgeLines = edges.map((e) =>
-    e.label ? `  ${e.source} -- "${esc(String(e.label))}" --> ${e.target}` : `  ${e.source} --> ${e.target}`
-  );
-  return ["graph TD", ...nodeLines, ...edgeLines].join("\n");
-}
+type ExcalidrawModule = typeof import("@excalidraw/excalidraw");
 
 export function MermaidModal({
   open,
   onClose,
   onInsert,
+  onInsertImage,
 }: {
   open: boolean;
   onClose: () => void;
   onInsert: (block: string) => void;
+  onInsertImage?: (dataUrl: string, alt: string) => void;
 }) {
-  const [tab, setTab] = useState<"visual" | "code">("visual");
-  const [nodes, setNodes, onNodesChange] = useNodesState(INITIAL_NODES);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(INITIAL_EDGES);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [code, setCode] = useState(SAMPLE);
+  const [tab, setTab] = useState<"excalidraw" | "mermaid">("excalidraw");
+  const [code, setCode] = useState(MERMAID_TEMPLATES[0].code);
   const [err, setErr] = useState("");
   const host = useRef<HTMLDivElement>(null);
-
-  const onConnect = useCallback(
-    (params: Connection) => setEdges((eds) => addEdge(params, eds)),
-    [setEdges]
-  );
+  const [exMod, setExMod] = useState<ExcalidrawModule | null>(null);
+  const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
 
   useEffect(() => {
-    if (!open || tab !== "code") return;
+    if (!open || tab !== "excalidraw" || exMod) return;
+    let cancelled = false;
+    void import("@excalidraw/excalidraw").then((m) => {
+      if (!cancelled) setExMod(m);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, tab, exMod]);
+
+  useEffect(() => {
+    if (!open || tab !== "mermaid") return;
     const t = setTimeout(() => {
       if (!host.current) return;
       renderMermaid(host.current, code, "mm" + Math.random().toString(36).slice(2))
@@ -79,31 +79,38 @@ export function MermaidModal({
     return () => clearTimeout(t);
   }, [code, open, tab]);
 
-  const addNode = (shape: "rect" | "diamond" | "round", defaultLabel: string) => {
-    const id = `n${Date.now().toString(36).slice(-4)}`;
-    const next: Node = {
-      id,
-      position: { x: 100 + (nodes.length % 3) * 140, y: 40 + Math.floor(nodes.length / 3) * 90 },
-      data: { label: defaultLabel, shape },
-    };
-    setNodes((nds) => [...nds, next]);
-    setSelectedId(id);
-  };
-
-  const selectedNode = nodes.find((n) => n.id === selectedId);
-
-  const handleTabChange = (nextTab: string) => {
-    if (nextTab === "code" && tab === "visual") {
-      setCode(graphToMermaid(nodes, edges));
+  const handleInsertExcalidraw = async () => {
+    const api = apiRef.current;
+    if (!api || !exMod) return;
+    const elements = api.getSceneElements().filter((el) => !el.isDeleted);
+    if (!elements.length) return;
+    const svg = await exMod.exportToSvg({
+      elements,
+      appState: {
+        ...api.getAppState(),
+        exportWithDarkMode: false,
+        exportBackground: true,
+        viewBackgroundColor: "#ffffff",
+      },
+      files: api.getFiles(),
+    });
+    svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    const xml = new XMLSerializer().serializeToString(svg);
+    const dataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`;
+    if (onInsertImage) {
+      onInsertImage(dataUrl, "Diagram");
+    } else {
+      onInsert(`\n![Diagram](${dataUrl})\n`);
     }
-    setTab(nextTab as "visual" | "code");
-  };
-
-  const handleInsert = () => {
-    const mermaidText = tab === "visual" ? graphToMermaid(nodes, edges) : code;
-    onInsert("\n```mermaid\n" + mermaidText + "\n```\n");
     onClose();
   };
+
+  const handleInsertMermaid = () => {
+    onInsert("\n```mermaid\n" + code + "\n```\n");
+    onClose();
+  };
+
+  const ExcalidrawComp = exMod?.Excalidraw;
 
   return (
     <Modal open={open} onClose={onClose} title="Diagram builder" wide>
@@ -111,107 +118,82 @@ export function MermaidModal({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Segmented
             value={tab}
-            onChange={handleTabChange}
+            onChange={(v) => setTab(v as "excalidraw" | "mermaid")}
             options={[
-              { value: "visual", label: "Visual Builder" },
-              { value: "code", label: "Mermaid Code" },
+              { value: "excalidraw", label: "Visual Canvas (Excalidraw)" },
+              { value: "mermaid", label: "Mermaid Templates" },
             ]}
           />
-          {tab === "visual" && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => addNode("rect", "New step")}
-                className="chip !min-h-7 !px-2.5 text-xs font-bold bg-surface hover:bg-[var(--domain-notes-tint)]"
-              >
-                + Step
-              </button>
-              <button
-                type="button"
-                onClick={() => addNode("diamond", "Decision?")}
-                className="chip !min-h-7 !px-2.5 text-xs font-bold bg-surface hover:bg-[var(--domain-notes-tint)]"
-              >
-                + Decision
-              </button>
-              <button
-                type="button"
-                onClick={() => addNode("round", "Outcome")}
-                className="chip !min-h-7 !px-2.5 text-xs font-bold bg-surface hover:bg-[var(--domain-notes-tint)]"
-              >
-                + Outcome
-              </button>
-            </div>
+          {tab === "excalidraw" && (
+            <span className="text-xs text-muted">
+              Draw flowcharts, mind maps, Venn diagrams, or labeled sketches
+            </span>
           )}
         </div>
 
-        {tab === "visual" ? (
-          <>
-            <div className="h-72 w-full overflow-hidden rounded-2xl border border-line/40 bg-white text-ink">
-              <ReactFlow
-                nodes={nodes}
-                edges={edges}
-                onNodesChange={onNodesChange}
-                onEdgesChange={onEdgesChange}
-                onConnect={onConnect}
-                onNodeClick={(_, n) => setSelectedId(n.id)}
-                fitView
-              >
-                <Background gap={16} size={1} />
-                <Controls showInteractive={false} />
-              </ReactFlow>
-            </div>
-            {selectedNode ? (
-              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line/40 bg-soft/60 px-3 py-2">
-                <span className="text-xs font-bold text-muted">Node label:</span>
-                <input
-                  type="text"
-                  className="input flex-1 min-w-40 !py-1 text-xs"
-                  value={String(selectedNode.data?.label ?? "")}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setNodes((nds) =>
-                      nds.map((n) => (n.id === selectedNode.id ? { ...n, data: { ...n.data, label: val } } : n))
-                    );
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    setNodes((nds) => nds.filter((n) => n.id !== selectedNode.id));
-                    setEdges((eds) => eds.filter((ed) => ed.source !== selectedNode.id && ed.target !== selectedNode.id));
-                    setSelectedId(null);
-                  }}
-                  className="chip !min-h-7 !px-2.5 text-xs font-bold text-[var(--danger-text)]"
-                >
-                  Delete node
-                </button>
-              </div>
+        {tab === "excalidraw" ? (
+          <div className="h-[420px] w-full overflow-hidden rounded-2xl border border-line/40 bg-white text-ink">
+            {ExcalidrawComp ? (
+              <ExcalidrawComp
+                excalidrawAPI={(api) => {
+                  apiRef.current = api;
+                }}
+                UIOptions={{
+                  canvasActions: {
+                    loadScene: false,
+                    saveToActiveFile: false,
+                    export: false,
+                    toggleTheme: true,
+                  },
+                }}
+              />
             ) : (
-              <p className="text-xs text-muted">
-                Drag nodes to arrange, drag between dots to connect, or click a node to rename it.
-              </p>
+              <div className="grid h-full place-items-center text-xs text-muted">
+                Loading diagram canvas...
+              </div>
             )}
-          </>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <textarea
-              className="input !min-h-64 font-mono text-xs"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              aria-label="Mermaid source"
-            />
-            <div className="min-h-64 overflow-auto rounded-[24px] bg-white p-3 text-ink">
-              <div ref={host} />
-              {err && <p className="text-xs text-[var(--danger-text)]">{err}</p>}
-            </div>
           </div>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {MERMAID_TEMPLATES.map((tpl) => (
+                <button
+                  key={tpl.label}
+                  type="button"
+                  onClick={() => setCode(tpl.code)}
+                  className="chip !min-h-7 !px-2.5 text-xs font-bold bg-surface hover:bg-[var(--domain-notes-tint)]"
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <textarea
+                className="input !min-h-64 font-mono text-xs"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                aria-label="Mermaid source"
+              />
+              <div className="min-h-64 overflow-auto rounded-[24px] border border-line/30 bg-white p-3 text-ink">
+                <div ref={host} />
+                {err && <p className="text-xs text-[var(--danger-text)]">{err}</p>}
+              </div>
+            </div>
+          </>
         )}
 
         <div className="flex justify-end gap-2">
           <button type="button" className="btn btn-sm" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn btn-lime btn-sm" onClick={handleInsert}>
+          <button
+            type="button"
+            className="btn btn-lime btn-sm"
+            onClick={() => {
+              if (tab === "excalidraw") void handleInsertExcalidraw();
+              else handleInsertMermaid();
+            }}
+          >
             Insert diagram
           </button>
         </div>

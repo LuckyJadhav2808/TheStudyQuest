@@ -22,7 +22,6 @@ export function FunctionPlotModal({
   const hostRef = useRef<HTMLDivElement>(null);
   const [expr, setExpr] = useState("x^2 - 4");
   const [xRange, setXRange] = useState<[number, number]>([-8, 8]);
-  const [yRange, setYRange] = useState<[number, number]>([-6, 10]);
   const [grid, setGrid] = useState(true);
   const [err, setErr] = useState("");
 
@@ -47,7 +46,7 @@ export function FunctionPlotModal({
             height: 320,
             grid,
             xAxis: { domain: xRange },
-            yAxis: { domain: yRange },
+            yAxis: { domain: [-6, 10] },
             data: fns,
           });
           setErr("");
@@ -60,7 +59,7 @@ export function FunctionPlotModal({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [open, expr, xRange, yRange, grid]);
+  }, [open, expr, xRange, grid]);
 
   const handleInsert = () => {
     const svg = hostRef.current?.querySelector("svg");

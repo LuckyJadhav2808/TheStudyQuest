@@ -7,7 +7,7 @@ import { Check, Compass, DiceFive, SignOut } from "@phosphor-icons/react";
 import { BentoCard } from "@/components/shell/BentoCard";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageFrame, ProgressBar, Segmented } from "@/components/ui/misc";
-import { Field, Select } from "@/components/ui/fields";
+import { Field } from "@/components/ui/fields";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Switch } from "@/components/ui/switch";
 import { Slider } from "@/components/ui/slider";
@@ -31,7 +31,6 @@ const THEMES: { id: ThemeName; label: string; bg: string }[] = [
   { id: "obsidian", label: "Dark · Obsidian", bg: "#CF4300" },
   { id: "system", label: "Auto (System)", bg: "linear-gradient(135deg, #F6F6F4 50%, #000000 50%)" },
 ];
-const hue = (s: string) => [...s].reduce((a, c) => a + c.charCodeAt(0) * 7, 0) % 360;
 
 type TabKey = "profile" | "look" | "ai" | "data" | "features";
 
