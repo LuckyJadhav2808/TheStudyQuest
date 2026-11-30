@@ -18,7 +18,7 @@ import imageCompression from "browser-image-compression";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { format } from "date-fns";
-import { ArrowLeft, ArrowsClockwise, CaretRight, Code, Columns, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, Quotes, Table as TableIcon, TextB, TextItalic, TextHTwo, Graph, CaretDown, Sparkle, Plus, Clock, Tag, Trash, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, Code, Columns, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, Quotes, Table as TableIcon, TextB, TextItalic, TextHTwo, Graph, CaretDown, Sparkle, Plus, Clock, Tag, Trash, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
 
 const lowlight = createLowlight(common);
 import { Segmented } from "@/components/ui/misc";
@@ -35,6 +35,8 @@ import { strobiSay, strobiToast } from "@/features/strobi/toast";
 import { MATH_PALETTE } from "./autocompleteDataset";
 import { AI_ACTIONS, EXPORT_THEMES, exportNote, htmlToStudyMarkdown, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
 import { MermaidModal } from "./MermaidModal";
+import { MathModal } from "./MathModal";
+import { FunctionPlotModal } from "./FunctionPlotModal";
 import { createSlashCommandExtension } from "./SlashCommand";
 import { SmartAutocorrect } from "./SmartAutocorrect";
 import { Callout } from "./CalloutExtension";
@@ -65,6 +67,8 @@ export function NoteEditor({
   const [busy, setBusy] = useState(false);
   const [aiPct, setAiPct] = useState<number | null>(null);
   const [mermaid, setMermaid] = useState(false);
+  const [mathOpen, setMathOpen] = useState(false);
+  const [plotOpen, setPlotOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFmt, setExportFmt] = useState<"html" | "print" | "docx" | "pptx" | "md" | "txt">("html");
   const [exportTheme, setExportTheme] = useState<ExportTheme>(() =>
@@ -700,8 +704,9 @@ export function NoteEditor({
             dictation.toggle,
             dictation.listening
           )}
-          {tb("Math palette", <FunctionIcon size={16} weight="bold" />, () => setShowMath((v) => !v), showMath || mode === "source")}
-          {tb("Mermaid diagram", <Graph size={16} />, () => setMermaid(true))}
+          {tb("Math & symbols bar", <FunctionIcon size={16} weight="bold" />, () => setShowMath((v) => !v), showMath || mode === "source")}
+          {tb("Plot 2D math graph", <ChartLineUp size={16} />, () => setPlotOpen(true))}
+          {tb("Diagram builder (drag & drop or Mermaid)", <Graph size={16} />, () => setMermaid(true))}
 
           <span className="mx-1 h-4 w-px bg-line/30" />
 
@@ -847,6 +852,39 @@ export function NoteEditor({
       {!locked && (showMath || mode === "source") && mode !== "preview" && (
         <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 shrink-0" aria-label="Math symbols">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted mr-1 shrink-0">Math</span>
+          <button
+            type="button"
+            onClick={() => setMathOpen(true)}
+            className="chip !min-h-7 shrink-0 text-[11px] font-bold bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)] hover:border-border-strong"
+          >
+            Equation Editor
+          </button>
+          <button
+            type="button"
+            onClick={() => setPlotOpen(true)}
+            className="chip !min-h-7 shrink-0 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]"
+          >
+            Plot Graph
+          </button>
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-line/30" />
+          {["∑", "∫", "√", "π", "θ", "α", "β", "Δ", "≤", "≥", "≠", "≈", "∞", "→", "∈", "∀", "∃"].map((sym) => (
+            <button
+              key={sym}
+              type="button"
+              title={`Insert ${sym}`}
+              className="chip !min-h-7 !px-2 shrink-0 text-xs font-semibold hover:bg-[var(--domain-notes-tint)]"
+              onClick={() => {
+                if (mode === "rich" && editor) {
+                  editor.chain().focus().insertContent(sym).run();
+                } else {
+                  insertSource(sym);
+                }
+              }}
+            >
+              {sym}
+            </button>
+          ))}
+          <span className="mx-0.5 h-4 w-px shrink-0 bg-line/30" />
           {MATH_PALETTE.map((m) => (
             <button
               key={m.hint}
@@ -1064,6 +1102,32 @@ export function NoteEditor({
             setBoth(content + b);
             strobiToast("saved", { what: "diagram" });
           }
+        }}
+      />
+
+      <MathModal
+        open={mathOpen}
+        onClose={() => setMathOpen(false)}
+        onInsert={(wrapped) => {
+          if (mode === "rich" && editor) {
+            editor.chain().focus().insertContent(wrapped, { contentType: "markdown" }).run();
+          } else {
+            insertSource(wrapped);
+          }
+          strobiToast("saved", { what: "equation" });
+        }}
+      />
+
+      <FunctionPlotModal
+        open={plotOpen}
+        onClose={() => setPlotOpen(false)}
+        onInsertSvg={(dataUrl, alt) => {
+          if (mode === "rich" && editor) {
+            editor.chain().focus().setImage({ src: dataUrl, alt }).run();
+          } else {
+            insertSource(`\n![${alt}](${dataUrl})\n`);
+          }
+          strobiToast("saved", { what: "graph" });
         }}
       />
 
