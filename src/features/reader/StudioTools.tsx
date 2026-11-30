@@ -29,7 +29,14 @@ const TOOLS: { value: Tool; label: string; desc: string; icon: React.ReactNode }
 ];
 const save = (name: string, bytes: Uint8Array) => downloadBlob(name, bytes as BlobPart, "application/pdf");
 
-export function StudioTools() {
+export type StudioActiveDoc = {
+  name: string;
+  kind: "pdf" | "docx" | "sheet" | "text" | "pptx";
+  text: string;
+  buf?: ArrayBuffer;
+};
+
+export function StudioTools({ activeDoc }: { activeDoc?: StudioActiveDoc | null }) {
   const [tool, setTool] = useState<Tool | null>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [range, setRange] = useState("1-1");
@@ -57,12 +64,14 @@ export function StudioTools() {
       const { PDFDocument, degrees, rgb, StandardFonts } = await import("pdf-lib");
       const f = files[0];
       if (tool === "merge") {
+        if (files.length < 2) throw new Error("Add at least 2 PDF files to merge.");
         const m = await PDFDocument.create();
         for (const x of files) {
           const d = await PDFDocument.load(await x.arrayBuffer());
           (await m.copyPages(d, d.getPageIndices())).forEach((p) => m.addPage(p));
         }
         save("merged.pdf", await m.save());
+        setInfo(`Merged ${files.length} PDFs into merged.pdf`);
       }
       if (tool === "split") {
         const [a, b] = range.split("-").map((n) => parseInt(n, 10));
@@ -101,8 +110,13 @@ export function StudioTools() {
       }
       if (tool === "text") {
         const t = await pdfText(await f.arrayBuffer());
+        if (!t.trim()) {
+          setInfo("No selectable text found (scanned PDF). Use OCR in the Reader or upload an image to OCR scan.");
+          return;
+        }
         setOut(t);
         downloadBlob("extracted.txt", t);
+        setInfo(`Extracted ${t.trim().split(/\s+/).length} words to extracted.txt`);
       }
       if (tool === "mark") {
         const d = await PDFDocument.load(await f.arrayBuffer());
@@ -172,13 +186,22 @@ export function StudioTools() {
       if (tool === "scan") {
         const { createWorker } = await import("tesseract.js");
         const w = await createWorker("eng");
-        const { data } = await w.recognize(f);
-        await w.terminate();
-        setOut(data.text);
+        let ocrText = "";
+        try {
+          const { data } = await w.recognize(f);
+          ocrText = data.text;
+        } finally {
+          await w.terminate();
+        }
+        setOut(ocrText);
+        if (!ocrText.trim()) {
+          setInfo("No readable text detected in that image.");
+          return;
+        }
         try {
           setInfo(
             await askAI(
-              `Explain this homework problem step by step:\n\n${data.text}`,
+              `Explain this homework problem step by step:\n\n${ocrText}`,
               "You are a patient tutor. Use Markdown."
             )
           );
@@ -212,7 +235,7 @@ export function StudioTools() {
           </button>
         ) : undefined
       }
-      className={`gap-2.5 h-full ${activeTool ? "surface-inverse" : ""}`}
+      className="gap-2.5 h-full"
     >
       {!tool ? (
         <ScrollArea className="flex-1 min-h-0 pr-1">
@@ -260,14 +283,50 @@ export function StudioTools() {
       ) : (
         <ScrollArea className="flex-1 min-h-0 pr-1">
           <div className="flex flex-col gap-3 pb-2">
+            {activeDoc && tool !== "image" && tool !== "scan" && (
+              (() => {
+                const canUse =
+                  (activeDoc.kind === "pdf" && Boolean(activeDoc.buf)) ||
+                  (tool === "docx" && (activeDoc.kind === "pptx" ? Boolean(activeDoc.buf) : Boolean(activeDoc.text.trim()))) ||
+                  (tool === "convert" && activeDoc.kind === "text" && Boolean(activeDoc.text.trim()));
+                if (!canUse) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const blob = activeDoc.buf
+                        ? new Blob([activeDoc.buf], {
+                            type: activeDoc.kind === "pdf" ? "application/pdf" : "application/octet-stream",
+                          })
+                        : new Blob([activeDoc.text], { type: "text/plain;charset=utf-8" });
+                      const file = new File([blob], activeDoc.name, { type: blob.type });
+                      setFiles((prev) => (tool === "merge" ? [...prev, file] : [file]));
+                      strobiSay(`Loaded "${activeDoc.name}" into ${activeTool?.label ?? "tool"}`, "tip");
+                    }}
+                    className="chip !min-h-8 self-start text-xs font-bold bg-[var(--domain-tools-tint)] text-on-primary hover:border-border-strong"
+                  >
+                    Use open document: {activeDoc.name}
+                  </button>
+                );
+              })()
+            )}
+
             <DashedDropzone
               accept={accept}
               multiple={tool === "merge"}
               files={files}
-              onFilesChange={setFiles}
-              title={tool === "merge" ? "Drop PDF files (or click to pick several)" : "Drop document here or click to browse"}
+              onFilesChange={(next) => setFiles((prev) => (tool === "merge" ? [...prev, ...next] : next))}
+              title={tool === "merge" ? "Drop PDF files (or click to add more)" : "Drop document here or click to browse"}
               subtitle="Processed entirely in-browser with WebAssembly"
             />
+            {tool === "merge" && files.length > 0 && (
+              <div className="flex items-center justify-between text-xs text-muted">
+                <span>{files.length} PDF{files.length === 1 ? "" : "s"} queued</span>
+                <button type="button" onClick={() => setFiles([])} className="font-bold text-[var(--danger-text)] hover:underline">
+                  Clear list
+                </button>
+              </div>
+            )}
 
             {tool === "split" && (
               <Field label="Page range (e.g. 1-3)">

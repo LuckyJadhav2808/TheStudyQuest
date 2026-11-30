@@ -770,7 +770,7 @@ export function ReaderPage() {
           </button>
         </div>
         <div className="min-h-0 flex-1">
-          <StudioTools />
+          <StudioTools activeDoc={doc} />
         </div>
       </aside>
     </PageFrame>
