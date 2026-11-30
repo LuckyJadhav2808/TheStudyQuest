@@ -211,3 +211,85 @@ export async function rowsToCsv(rows: string[][]): Promise<string> {
   const Papa = (await import("papaparse")).default;
   return Papa.unparse(rows);
 }
+export async function textToPptxBlob(title: string, text: string): Promise<Blob> {
+  const PptxGenJS = (await import("pptxgenjs")).default;
+  const pres = new PptxGenJS();
+  pres.title = title || "StudyQuest Deck";
+
+  const cover = pres.addSlide();
+  cover.background = { color: "141416" };
+  cover.addText(title || "StudyQuest Notes", {
+    x: 0.7, y: 2.0, w: 8.6, h: 1.4,
+    fontSize: 34, bold: true, color: "FFFFFF", fontFace: "Arial",
+  });
+  cover.addText("Exported from StudyQuest", {
+    x: 0.7, y: 3.5, w: 8.6, h: 0.5,
+    fontSize: 14, color: "B9ECC0", fontFace: "Arial",
+  });
+
+  const sections: { heading: string; bullets: string[] }[] = [];
+  let cur: { heading: string; bullets: string[] } | null = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const h = /^#{1,3}\s+(.+)$/.exec(line);
+    if (h) {
+      if (cur) sections.push(cur);
+      cur = { heading: h[1], bullets: [] };
+    } else {
+      if (!cur) cur = { heading: title || "Overview", bullets: [] };
+      cur.bullets.push(line.replace(/^[-*]\s+/, ""));
+    }
+  }
+  if (cur) sections.push(cur);
+
+  for (const sec of sections.slice(0, 30)) {
+    const chunks: string[][] = [];
+    for (let i = 0; i < Math.max(1, sec.bullets.length); i += 6) {
+      chunks.push(sec.bullets.slice(i, i + 6));
+    }
+    for (const chunk of chunks) {
+      const slide = pres.addSlide();
+      slide.background = { color: "F6F6F4" };
+      slide.addText(sec.heading, {
+        x: 0.6, y: 0.5, w: 8.8, h: 0.8,
+        fontSize: 24, bold: true, color: "141416", fontFace: "Arial",
+      });
+      if (chunk.length > 0) {
+        slide.addText(
+          chunk.map((b) => ({ text: b, options: { bullet: true, breakLine: true } })),
+          { x: 0.6, y: 1.45, w: 8.8, h: 3.8, fontSize: 16, color: "333338", fontFace: "Arial", valign: "top" }
+        );
+      }
+    }
+  }
+
+  const out = await pres.write({ outputType: "blob" });
+  return out as Blob;
+}
+export async function ocrPdfPages(buf: ArrayBuffer, maxPages = 5): Promise<string> {
+  const lib = await pdfjs();
+  const { createWorker } = await import("tesseract.js");
+  const doc = await lib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+  const worker = await createWorker("eng");
+  const pages: string[] = [];
+  try {
+    for (let i = 1; i <= Math.min(doc.numPages, maxPages); i++) {
+      const page = await doc.getPage(i);
+      const vp = page.getViewport({ scale: 1.5 });
+      const canvas = document.createElement("canvas");
+      canvas.width = vp.width;
+      canvas.height = vp.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+      ctx.fillStyle = "white";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
+      const { data } = await worker.recognize(canvas);
+      if (data.text.trim()) pages.push(data.text.trim());
+    }
+  } finally {
+    await worker.terminate();
+  }
+  return pages.join("\n\n");
+}

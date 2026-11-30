@@ -273,7 +273,7 @@ function readThemeTokens(theme?: ExportTheme) {
   };
 }
 
-export async function exportNote(note: Note, kind: "md" | "html" | "txt", theme?: ExportTheme): Promise<void> {
+export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx" | "pptx", theme?: ExportTheme): Promise<void> {
   const base = (note.title || "").trim().replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || "note";
   if (kind === "md") {
     downloadBlob(`${base}.md`, note.content ?? "", "text/markdown;charset=utf-8");
@@ -281,6 +281,19 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt", theme?
   }
   if (kind === "txt") {
     downloadBlob(`${base}.txt`, mdToText(note.content ?? ""), "text/plain;charset=utf-8");
+    return;
+  }
+  if (kind === "docx") {
+    const { htmlToDocxBlob } = await import("@/features/reader/docUtils");
+    const rendered = await renderMarkdown(note.content ?? "");
+    const blob = await htmlToDocxBlob(note.title || "StudyQuest Note", rendered);
+    downloadBlob(`${base}.docx`, blob, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    return;
+  }
+  if (kind === "pptx") {
+    const { textToPptxBlob } = await import("@/features/reader/docUtils");
+    const blob = await textToPptxBlob(note.title || "StudyQuest Note", note.content ?? "");
+    downloadBlob(`${base}.pptx`, blob, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
     return;
   }
   const body = await renderMarkdown(note.content ?? "");

@@ -1,6 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import Balancer from "react-wrap-balancer";
 import { ArrowLeft, Sparkle } from "@phosphor-icons/react";
 import { PageFrame } from "@/components/ui/misc";
 import { Field, Select } from "@/components/ui/fields";
@@ -127,7 +128,7 @@ export function LoginPage() {
 
           <div className="relative z-10 mt-20 sm:mt-24 flex flex-col gap-3">
             <h2 className="font-display text-balance text-3xl sm:text-4xl font-extrabold tracking-tight text-fg leading-[1.08]">
-              Let&apos;s turn study into a quest!
+              <Balancer>Let&apos;s turn study into a quest!</Balancer>
             </h2>
             <p className="text-sm text-muted max-w-xs">
               Say goodbye to procrastination. Notes, spaced repetition, and focus sprints — offline-first.

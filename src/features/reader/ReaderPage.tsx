@@ -12,7 +12,7 @@ import { notesRepo } from "@/core/repos";
 import { askAI } from "@/lib/aiClient";
 import { strobiSay } from "@/features/strobi/toast";
 import { downloadBlob } from "@/lib/utils";
-import { bionic, docxToHtml, epubText, htmlToDocxBlob, pdfText, pptxText, renderPdf, renderPptx, rowsToCsv, rowsToXlsxBlob, sheetRows, textToDocxBlob } from "./docUtils";
+import { bionic, docxToHtml, epubText, htmlToDocxBlob, ocrPdfPages, pdfText, pptxText, renderPdf, renderPptx, rowsToCsv, rowsToXlsxBlob, sheetRows, textToDocxBlob, textToPptxBlob } from "./docUtils";
 import { ReaderRichEditor } from "./ReaderRichEditor";
 import { StudioTools } from "./StudioTools";
 
@@ -43,6 +43,7 @@ export function ReaderPage() {
   const [recent, setRecent] = useState<{ name: string; kind: string }[]>([]);
   const [studioOpen, setStudioOpen] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [ocrBusy, setOcrBusy] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const pptxHost = useRef<HTMLDivElement>(null);
 
@@ -136,7 +137,7 @@ export function ReaderPage() {
     }
   }
 
-  async function exportDoc(fmt: "docx" | "html" | "txt" | "md" | "xlsx" | "csv" | "notes") {
+  async function exportDoc(fmt: "docx" | "pptx" | "html" | "txt" | "md" | "xlsx" | "csv" | "notes") {
     if (!doc) return;
     const base = doc.name.replace(/\.\w+$/, "") || "document";
     try {
@@ -173,6 +174,10 @@ export function ReaderPage() {
           : await textToDocxBlob(base, textBody);
         downloadBlob(`${base}.docx`, blob, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
         strobiSay(`Exported ${base}.docx`, "tip");
+      } else if (fmt === "pptx") {
+        const blob = await textToPptxBlob(base, textBody);
+        downloadBlob(`${base}.pptx`, blob, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+        strobiSay(`Exported ${base}.pptx`, "tip");
       } else if (fmt === "md") {
         downloadBlob(`${base}.md`, textBody, "text/markdown;charset=utf-8");
       } else {
@@ -227,12 +232,41 @@ export function ReaderPage() {
     setAiBusy(false);
   };
 
+  const runPdfOcr = async () => {
+    if (!doc?.buf || ocrBusy) return;
+    setOcrBusy(true);
+    try {
+      const txt = await ocrPdfPages(doc.buf);
+      if (txt.trim()) {
+        setDoc((d) => (d ? { ...d, text: txt } : d));
+        strobiSay("OCR complete", "tip");
+      } else {
+        strobiSay("OCR found no readable text on the first 5 pages.", "error");
+      }
+    } catch {
+      strobiSay("OCR failed for this PDF.", "error");
+    }
+    setOcrBusy(false);
+  };
+
   const textView =
     doc &&
     (!doc.text.trim() ? (
-      <p className="text-sm text-muted italic">
-        No selectable text found in this document (it may be a scanned/image-only file). Click <b>Edit</b> to add text or notes.
-      </p>
+      <div className="space-y-3">
+        <p className="text-sm text-muted italic">
+          No selectable text found in this document (it may be a scanned/image-only file). Click <b>Edit</b> to add notes, or run OCR.
+        </p>
+        {doc.kind === "pdf" && doc.buf && (
+          <button
+            type="button"
+            disabled={ocrBusy}
+            onClick={() => void runPdfOcr()}
+            className="btn btn-lime btn-sm"
+          >
+            {ocrBusy ? "Running OCR..." : "Run OCR on pages"}
+          </button>
+        )}
+      </div>
     ) : bio ? (
       <p className={`prose-sq whitespace-pre-wrap ${textSizeCls}`}>
         {bionic(doc.text).map((w, i) => (
@@ -272,7 +306,7 @@ export function ReaderPage() {
                   aria-label="Export document"
                   value=""
                   onChange={(e) => {
-                    const v = e.target.value as "docx" | "html" | "txt" | "md" | "xlsx" | "csv" | "notes" | "";
+                    const v = e.target.value as "docx" | "pptx" | "html" | "txt" | "md" | "xlsx" | "csv" | "notes" | "";
                     if (v) void exportDoc(v);
                   }}
                   className="btn btn-sm appearance-none pr-7 cursor-pointer"
@@ -287,6 +321,7 @@ export function ReaderPage() {
                   ) : (
                     <>
                       <option value="docx">Word (.docx)</option>
+                      <option value="pptx">PowerPoint (.pptx)</option>
                       <option value="html">HTML (.html)</option>
                       <option value="md">Markdown (.md)</option>
                       <option value="txt">Plain Text (.txt)</option>

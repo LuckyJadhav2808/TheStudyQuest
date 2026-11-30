@@ -66,7 +66,7 @@ export function NoteEditor({
   const [aiPct, setAiPct] = useState<number | null>(null);
   const [mermaid, setMermaid] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [exportFmt, setExportFmt] = useState<"html" | "print" | "md" | "txt">("html");
+  const [exportFmt, setExportFmt] = useState<"html" | "print" | "docx" | "pptx" | "md" | "txt">("html");
   const [exportTheme, setExportTheme] = useState<ExportTheme>(() =>
     typeof document !== "undefined" && document.documentElement.dataset.theme === "obsidian" ? "obsidian" : "white"
   );
@@ -372,7 +372,7 @@ export function NoteEditor({
     setBusy(false);
   }
 
-  const handleExport = async (kind: "html" | "print" | "md" | "txt", theme: ExportTheme) => {
+  const handleExport = async (kind: "html" | "print" | "docx" | "pptx" | "md" | "txt", theme: ExportTheme) => {
     if (kind === "print") {
       clearTimeout(timer.current);
       await notesRepo.update(note.id, { content });
@@ -732,16 +732,16 @@ export function NoteEditor({
         <div className="flex shrink-0 items-center gap-1.5 ml-auto">
           {!locked && (
             <label
-              aria-label="Import HTML or Markdown into note"
-              title="Import .html or .md into this note"
+              aria-label="Import HTML, Word, or Markdown into note"
+              title="Import .docx, .html, or .md into this note"
               className="chip !min-h-7 cursor-pointer !px-2.5 text-xs font-bold bg-surface hover:border-ink inline-flex items-center gap-1"
             >
               <UploadSimple size={13} weight="bold" />
-              <span className="hidden xl:inline">Import HTML</span>
+              <span className="hidden xl:inline">Import</span>
               <input
                 type="file"
                 hidden
-                accept=".html,.htm,.md,.markdown,.txt"
+                accept=".docx,.html,.htm,.md,.markdown,.txt"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
@@ -750,9 +750,17 @@ export function NoteEditor({
                     strobiSay("File is too large (5 MB max).", "error");
                     return;
                   }
-                  const raw = await file.text();
-                  const isHtml = /\.(html?|xhtml)$/i.test(file.name);
-                  const imported = isHtml ? htmlToStudyMarkdown(raw, note.title).markdown : raw;
+                  const isDocx = /\.docx$/i.test(file.name);
+                  let imported = "";
+                  if (isDocx) {
+                    const { docxToHtml } = await import("@/features/reader/docUtils");
+                    const parsed = await docxToHtml(await file.arrayBuffer());
+                    imported = htmlToStudyMarkdown(parsed.html, note.title).markdown || parsed.text;
+                  } else {
+                    const raw = await file.text();
+                    const isHtml = /\.(html?|xhtml)$/i.test(file.name);
+                    imported = isHtml ? htmlToStudyMarkdown(raw, note.title).markdown : raw;
+                  }
                   if (!imported.trim()) {
                     strobiSay("That file has no readable text content.", "warning");
                     return;
@@ -1068,6 +1076,8 @@ export function NoteEditor({
                 [
                   { id: "html", label: "HTML (.html)" },
                   { id: "print", label: "Print / PDF" },
+                  { id: "docx", label: "Word (.docx)" },
+                  { id: "pptx", label: "PowerPoint (.pptx)" },
                   { id: "md", label: "Markdown (.md)" },
                   { id: "txt", label: "Plain Text (.txt)" },
                 ] as const
