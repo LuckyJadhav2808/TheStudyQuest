@@ -32,7 +32,7 @@ export async function renderPdf(
     const vp = page.getViewport({ scale });
     const canvas = document.createElement("canvas");
     canvas.width = vp.width; canvas.height = vp.height;
-    canvas.className = "mb-3 max-w-full rounded-xl bg-white shadow";
+    canvas.className = "max-w-full rounded-[4px] border border-black/10 bg-white shadow-[0_4px_18px_rgba(0,0,0,0.12)]";
     host.appendChild(canvas);
     const ctx = canvas.getContext("2d");
     if (ctx) await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
@@ -81,8 +81,8 @@ export async function pptxText(buf: ArrayBuffer): Promise<string> {
 export async function renderPptx(buf: ArrayBuffer, host: HTMLElement): Promise<() => void> {
   const { init } = await import("pptx-preview");
   host.innerHTML = "";
-  const w = Math.max(420, Math.min(820, (host.clientWidth || 640) - 8));
-  const previewer = init(host, { width: w, height: Math.round(w * 0.58), mode: "list" });
+  const w = Math.max(360, Math.min(880, (host.clientWidth || 720) - 16));
+  const previewer = init(host, { width: w, height: Math.round(w * 0.5625), mode: "list" });
   await previewer.preview(buf.slice(0));
   return () => previewer.destroy();
 }

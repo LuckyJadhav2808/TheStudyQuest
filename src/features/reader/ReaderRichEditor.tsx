@@ -43,11 +43,15 @@ export function ReaderRichEditor({
   initialHtml,
   initialText,
   textClassName,
+  surfaceClassName = "bg-surface text-fg",
+  zoom = 100,
   onChange,
 }: {
   initialHtml?: string;
   initialText: string;
   textClassName?: string;
+  surfaceClassName?: string;
+  zoom?: number;
   onChange: (next: { html: string; text: string }) => void;
 }) {
   const editor = useEditor({
@@ -114,11 +118,11 @@ export function ReaderRichEditor({
   const inTable = editor.isActive("table");
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2 select-text">
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-2 select-text">
       <div
         role="toolbar"
         aria-label="Document formatting"
-        className="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl border border-line/40 bg-surface-2/70 px-2 py-1 shrink-0"
+        className="flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar rounded-2xl border border-line/40 bg-surface px-2.5 py-1.5 shadow-2xs shrink-0"
       >
         {btn("Undo", <ArrowUUpLeft size={15} />, () => editor.chain().focus().undo().run())}
         {btn("Redo", <ArrowUUpRight size={15} />, () => editor.chain().focus().redo().run())}
@@ -154,9 +158,18 @@ export function ReaderRichEditor({
 
       <div
         onClick={() => editor.chain().focus().run()}
-        className="scroll-thin min-h-0 flex-1 cursor-text overflow-y-auto rounded-2xl border border-line/30 bg-surface/60 p-4 select-text"
+        className="scroll-thin min-h-0 flex-1 cursor-text overflow-y-auto rounded-[20px] border border-line/30 bg-soft/80 px-3 py-5 sm:px-8 sm:py-8 select-text"
       >
-        <EditorContent editor={editor} />
+        <div
+          style={{
+            zoom: zoom / 100,
+            backgroundImage:
+              "repeating-linear-gradient(to bottom, transparent 0, transparent 1054px, rgba(128,128,128,0.16) 1054px, rgba(128,128,128,0.16) 1056px)",
+          }}
+          className={`mx-auto w-full max-w-[816px] min-h-[1056px] rounded-[4px] border border-line/40 px-7 py-9 sm:px-16 sm:py-14 shadow-[0_4px_20px_rgba(0,0,0,0.08)] transition-colors ${surfaceClassName}`}
+        >
+          <EditorContent editor={editor} />
+        </div>
       </div>
     </div>
   );

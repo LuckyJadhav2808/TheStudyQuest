@@ -44,6 +44,7 @@ export function ReaderPage() {
   const [studioOpen, setStudioOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
+  const [zoom, setZoom] = useState<85 | 100 | 125>(100);
   const host = useRef<HTMLDivElement>(null);
   const pptxHost = useRef<HTMLDivElement>(null);
 
@@ -539,95 +540,142 @@ export function ReaderPage() {
               <button type="button" aria-label="Dismiss explanation" onClick={() => setAiExplain(null)}><X size={14} /></button>
             </div>
           )}
-          <ScrollArea
-            onMouseUp={captureSelection}
-            onKeyUp={captureSelection}
-            className={`select-text flex-1 min-h-0 rounded-[24px] p-4 border border-line/30 transition-colors ${READ_SURFACE[surface].cls}`}
-          >
-            {editing && doc.kind !== "sheet" ? (
-              <ReaderRichEditor
-                key={`${doc.name}-edit`}
-                initialHtml={doc.html}
-                initialText={doc.text}
-                textClassName={textSizeCls}
-                onChange={({ html, text }) => {
-                  setDoc((d) => (d ? { ...d, html, text } : d));
-                }}
-              />
-            ) : (
-              <>
-                {doc.kind === "pdf" && (mode === "page" ? <div ref={host} className="flex flex-col items-center" /> : textView)}
-                {doc.kind === "docx" && (bio || !doc.html ? textView : <div className={`prose-sq ${textSizeCls}`} dangerouslySetInnerHTML={{ __html: doc.html }} />)}
-                {doc.kind === "text" && textView}
-                {doc.kind === "pptx" && (mode === "page" ? <div ref={pptxHost} className="w-full overflow-x-auto" /> : textView)}
-                {doc.kind === "sheet" && doc.rows && (
-                  <div className="space-y-2">
-                    {editing && (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          className="chip text-xs"
-                          onClick={() =>
-                            setDoc((d) =>
-                              d && d.rows
-                                ? { ...d, rows: [...d.rows, Array(d.rows[0]?.length || 1).fill("")] }
-                                : d
-                            )
-                          }
-                        >
-                          + Row
-                        </button>
-                        <button
-                          type="button"
-                          className="chip text-xs"
-                          onClick={() =>
-                            setDoc((d) =>
-                              d && d.rows ? { ...d, rows: d.rows.map((r) => [...r, ""]) } : d
-                            )
-                          }
-                        >
-                          + Col
-                        </button>
-                      </div>
-                    )}
-                    <table className="w-full text-left text-xs">
-                      <tbody>
-                        {doc.rows.map((r, i) => (
-                          <tr key={i} className={i === 0 ? "font-bold bg-surface/50" : "border-t border-line/10"}>
-                            {r.map((c, j) => (
-                              <td key={j} className="num px-2 py-1.5">
-                                {editing ? (
-                                  <input
-                                    className="w-full min-w-16 rounded border border-line/50 bg-surface/70 px-1.5 py-0.5 text-xs outline-none focus:border-border-strong"
-                                    value={c}
-                                    onChange={(e) => {
-                                      const val = e.target.value;
-                                      setDoc((d) =>
-                                        d && d.rows
-                                          ? {
-                                              ...d,
-                                              rows: d.rows.map((row, ri) =>
-                                                ri === i ? row.map((cell, ci) => (ci === j ? val : cell)) : row
-                                              ),
-                                            }
-                                          : d
-                                      );
-                                    }}
-                                  />
-                                ) : (
-                                  c
-                                )}
-                              </td>
-                            ))}
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )}
-          </ScrollArea>
+          {editing && doc.kind !== "sheet" ? (
+            <ReaderRichEditor
+              key={`${doc.name}-edit`}
+              initialHtml={doc.html}
+              initialText={doc.text}
+              textClassName={textSizeCls}
+              surfaceClassName={READ_SURFACE[surface].cls}
+              zoom={zoom}
+              onChange={({ html, text }) => {
+                setDoc((d) => (d ? { ...d, html, text } : d));
+              }}
+            />
+          ) : (
+            <ScrollArea
+              onMouseUp={captureSelection}
+              onKeyUp={captureSelection}
+              className="select-text flex-1 min-h-0 rounded-[20px] border border-line/30 bg-soft/80 px-3 py-5 sm:px-8 sm:py-8"
+            >
+              {doc.kind === "pdf" && mode === "page" ? (
+                <div ref={host} style={{ zoom: zoom / 100 }} className="flex flex-col items-center gap-6" />
+              ) : doc.kind === "pptx" && mode === "page" ? (
+                <div
+                  ref={pptxHost}
+                  style={{ zoom: zoom / 100 }}
+                  className="mx-auto flex w-full max-w-[920px] flex-col items-center [&_.pptx-preview-wrapper]:!bg-transparent [&_.pptx-preview-slide]:rounded-md [&_.pptx-preview-slide]:border [&_.pptx-preview-slide]:border-black/10 [&_.pptx-preview-slide]:shadow-[0_4px_18px_rgba(0,0,0,0.12)]"
+                />
+              ) : doc.kind === "sheet" && doc.rows ? (
+                <div className="mx-auto w-full rounded-xl border border-line/40 bg-surface p-4 shadow-sm space-y-2">
+                  {editing && (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        className="chip text-xs"
+                        onClick={() =>
+                          setDoc((d) =>
+                            d && d.rows
+                              ? { ...d, rows: [...d.rows, Array(d.rows[0]?.length || 1).fill("")] }
+                              : d
+                          )
+                        }
+                      >
+                        + Row
+                      </button>
+                      <button
+                        type="button"
+                        className="chip text-xs"
+                        onClick={() =>
+                          setDoc((d) =>
+                            d && d.rows ? { ...d, rows: d.rows.map((r) => [...r, ""]) } : d
+                          )
+                        }
+                      >
+                        + Col
+                      </button>
+                    </div>
+                  )}
+                  <table className="w-full text-left text-xs">
+                    <tbody>
+                      {doc.rows.map((r, i) => (
+                        <tr key={i} className={i === 0 ? "font-bold bg-surface/50" : "border-t border-line/10"}>
+                          {r.map((c, j) => (
+                            <td key={j} className="num px-2 py-1.5">
+                              {editing ? (
+                                <input
+                                  className="w-full min-w-16 rounded border border-line/50 bg-surface/70 px-1.5 py-0.5 text-xs outline-none focus:border-border-strong"
+                                  value={c}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setDoc((d) =>
+                                      d && d.rows
+                                        ? {
+                                            ...d,
+                                            rows: d.rows.map((row, ri) =>
+                                              ri === i ? row.map((cell, ci) => (ci === j ? val : cell)) : row
+                                            ),
+                                          }
+                                        : d
+                                    );
+                                  }}
+                                />
+                              ) : (
+                                c
+                              )}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    zoom: zoom / 100,
+                    backgroundImage:
+                      "repeating-linear-gradient(to bottom, transparent 0, transparent 1054px, rgba(128,128,128,0.16) 1054px, rgba(128,128,128,0.16) 1056px)",
+                  }}
+                  className={`mx-auto w-full max-w-[816px] min-h-[1056px] rounded-[4px] border border-line/40 px-7 py-9 sm:px-16 sm:py-14 shadow-[0_4px_20px_rgba(0,0,0,0.08)] transition-colors ${READ_SURFACE[surface].cls}`}
+                >
+                  {doc.kind === "docx" && !bio && doc.html ? (
+                    <div className={`prose-sq ${textSizeCls}`} dangerouslySetInnerHTML={{ __html: doc.html }} />
+                  ) : (
+                    textView
+                  )}
+                </div>
+              )}
+            </ScrollArea>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line/30 bg-surface/80 px-3 py-1.5 text-[11px] font-medium text-muted shrink-0">
+            <div className="flex flex-wrap items-center gap-3 num">
+              <span className="uppercase font-bold text-fg">{doc.kind}</span>
+              {doc.kind === "sheet" && doc.rows ? (
+                <span>{doc.rows.length} rows × {doc.rows[0]?.length ?? 0} cols</span>
+              ) : (
+                <>
+                  <span>{doc.text.trim() ? doc.text.trim().split(/\s+/).length : 0} words</span>
+                  <span>{doc.text.length} chars</span>
+                  <span>~{Math.max(1, Math.ceil((doc.text.trim().split(/\s+/).filter(Boolean).length || 1) / 300))} {doc.kind === "pptx" ? "slides" : "pages"}</span>
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-1" role="group" aria-label="Page zoom">
+              {([85, 100, 125] as const).map((z) => (
+                <button
+                  key={z}
+                  type="button"
+                  onClick={() => setZoom(z)}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+                    zoom === z ? "bg-surface-inverse text-on-inverse" : "hover:bg-soft text-muted"
+                  }`}
+                >
+                  {z}%
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       )}
     </HeroCard>
