@@ -88,7 +88,7 @@ function Mock({ onClose }: { onClose: () => void }) {
                   role="radio"
                   aria-checked={ans[i] === k}
                   onClick={() => setAns({ ...ans, [i]: k })}
-                  className={`tile min-h-12 border-[1.5px] p-3 text-left font-semibold transition ${
+                  className={`tile min-h-12 border-[1.5px] p-3 text-left font-semibold transition-colors ${
                     ans[i] === k ? "border-border-strong bg-primary text-on-primary shadow-xs" : "border-transparent hover:bg-soft"
                   }`}
                 >
@@ -97,15 +97,15 @@ function Mock({ onClose }: { onClose: () => void }) {
               ))}
             </div>
             <div className="flex justify-between pt-2">
-              <button className="btn" disabled={i === 0} onClick={() => setI(i - 1)}>
+              <button className="btn !min-h-[44px]" disabled={i === 0} onClick={() => setI(i - 1)}>
                 Previous
               </button>
               {i < qs.length - 1 ? (
-                <button className="btn btn-ink" onClick={() => setI(i + 1)}>
+                <button className="btn btn-ink !min-h-[44px]" onClick={() => setI(i + 1)}>
                   Next
                 </button>
               ) : (
-                <button className="btn btn-lime" onClick={finish}>
+                <button className="btn btn-lime !min-h-[44px]" onClick={finish}>
                   Submit
                 </button>
               )}
@@ -130,7 +130,7 @@ export function ExamsPage() {
     <BentoCard
       title="Countdown radar"
       action={
-        <button className="btn btn-ink btn-sm text-xs" onClick={() => setMock(true)}>
+        <button className="btn btn-ink btn-sm !min-h-[44px] sm:!min-h-8 text-[13px]" onClick={() => setMock(true)}>
           Mock exam
         </button>
       }

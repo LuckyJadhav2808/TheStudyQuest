@@ -44,20 +44,20 @@ export function TimetablePage() {
           <div className="flex items-center gap-1.5 py-0.5" aria-label={`Current time ${hm}`}>
             <span className="size-2 rounded-full bg-primary shadow-[0_0_8px_var(--primary)]" />
             <span className="h-[1.5px] flex-1 bg-primary/70" />
-            <span className="num text-[10px] font-extrabold uppercase tracking-wider text-primary">{hm}</span>
+            <span className="num text-[13px] font-extrabold text-primary">{hm}</span>
           </div>
         )}
         {blocks.filter((b) => b.day === d).sort((a, b) => a.start.localeCompare(b.start)).map((b) => {
           const cur = d === dayIdx && hm >= b.start && hm < b.end;
           return (
-            <div key={b.id} className={`rounded-[20px] border-[1.5px] p-3 text-on-primary transition hover:-translate-y-0.5 ${cur ? "border-border-strong shadow-[0_0_0_3px_var(--primary)]" : "border-border-strong/50"}`} style={{ background: b.color }}>
+            <div key={b.id} className={`rounded-[20px] border-[1.5px] p-3 text-on-primary transition-transform duration-150 ease-out hover:-translate-y-0.5 ${cur ? "border-border-strong shadow-[0_0_0_3px_var(--primary)]" : "border-border-strong/50"}`} style={{ background: b.color }}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="num text-[11px] font-bold opacity-80">{b.start} – {b.end}{cur && " · LIVE"}</p>
+                  <p className="num text-[13px] font-bold opacity-85">{b.start} – {b.end}{cur && " · Now"}</p>
                   <p className="text-sm font-extrabold leading-tight mt-0.5">{b.title}</p>
                 </div>
                 <button
-                  className="grid size-6 shrink-0 place-items-center rounded-full border border-black/25 bg-white/35 text-[10px] font-extrabold hover:bg-white/60"
+                  className="grid size-9 sm:size-7 shrink-0 place-items-center rounded-full border border-black/25 bg-white/35 text-[13px] font-extrabold hover:bg-white/60 transition-colors"
                   aria-label={`Remove ${b.title}`}
                   onClick={() => void deleteWithUndo(timetableRepo, b.id, "class")}
                 >
@@ -65,12 +65,12 @@ export function TimetablePage() {
                 </button>
               </div>
               {[b.room, b.professor].filter(Boolean).length > 0 && (
-                <p className="mt-1 text-[11px] font-semibold opacity-80">{[b.room, b.professor].filter(Boolean).join(" · ")}</p>
+                <p className="mt-1 text-[13px] font-semibold opacity-80">{[b.room, b.professor].filter(Boolean).join(" · ")}</p>
               )}
             </div>
           );
         })}
-        {!blocks.some((b) => b.day === d) && <p className="text-xs text-muted">Free day.</p>}
+        {!blocks.some((b) => b.day === d) && <p className="text-[13px] text-muted">Free day.</p>}
       </div>
     </BentoCard>
   );

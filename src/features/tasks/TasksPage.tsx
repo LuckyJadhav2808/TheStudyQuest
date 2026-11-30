@@ -42,7 +42,7 @@ function TaskCard({ task, onOpen }: { task: Task; onOpen: () => void }) {
         {task.due && <span className={`chip !min-h-6 !px-2 text-[11px] ${overdue ? "!border-[var(--danger)] text-[var(--danger-text)] bg-[var(--danger-tint)]" : ""}`}><CalendarBlank size={12} />{format(parseISO(task.due), "d MMM")}</span>}
         {task.subtasks.length > 0 && <span className="num text-[11px] font-bold text-muted">{done}/{task.subtasks.length}</span>}
         {task.tags.map((t) => <span key={t} className="text-[11px] font-semibold text-muted">#{t}</span>)}
-        {next && <button aria-label={`Move to ${next}`} className="ml-auto grid size-8 place-items-center rounded-full bg-ink text-paper" onPointerDown={(e) => e.stopPropagation()} onClick={() => void moveTask(task, next, Date.now())}><CaretRight size={14} weight="bold" /></button>}
+        {next && <button aria-label={`Move to ${next}`} className="ml-auto grid size-10 sm:size-8 place-items-center rounded-full bg-ink text-paper transition-transform duration-150 active:scale-95" onPointerDown={(e) => e.stopPropagation()} onClick={() => void moveTask(task, next, Date.now())}><CaretRight size={14} weight="bold" /></button>}
       </div>
     </div>
   );
@@ -58,14 +58,14 @@ function Column({ id, label, headerBg, tasks, onOpen }: { id: TaskStatus; label:
       title={
         <div className="flex items-center gap-2">
           <h2 className="card-title text-base sm:text-lg">{label}</h2>
-          <span className="num inline-flex min-w-6 items-center justify-center rounded-full border border-line/40 bg-surface px-2 py-0.5 text-xs font-extrabold">
+          <span className="num inline-flex min-w-6 items-center justify-center rounded-full border border-line/40 bg-surface px-2 py-0.5 text-[13px] font-extrabold">
             {tasks.length}
           </span>
         </div>
       }
       action={
         id === "todo" ? (
-          <button className="btn btn-lime btn-sm !min-h-8 !px-3 text-xs" aria-label="Add quest" onClick={() => add({ quickAdd: "task" })}>
+          <button className="btn btn-lime btn-sm !min-h-[44px] sm:!min-h-8 !px-3 text-[13px]" aria-label="Add quest" onClick={() => add({ quickAdd: "task" })}>
             <Plus size={14} weight="bold" /> Add
           </button>
         ) : undefined
@@ -73,7 +73,7 @@ function Column({ id, label, headerBg, tasks, onOpen }: { id: TaskStatus; label:
     >
       <div
         ref={setNodeRef}
-        className={`scroll-thin flex min-h-0 flex-1 flex-col gap-2 rounded-[20px] p-1 transition ${
+        className={`scroll-thin flex min-h-0 flex-1 flex-col gap-2 rounded-[20px] p-1 transition-colors ${
           isOver ? "bg-lime/25 ring-2 ring-lime" : ""
         }`}
       >
@@ -98,7 +98,7 @@ function Column({ id, label, headerBg, tasks, onOpen }: { id: TaskStatus; label:
           ) : (
             <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-3 rounded-[20px] border border-dashed border-line/40 bg-soft/30 p-4 text-center">
               <Illustration name={id === "done" ? "trophy" : "hammer"} tone={id === "done" ? "stats" : "notes"} className="w-16 h-14 opacity-90" />
-              <p className="text-xs font-bold text-muted">
+              <p className="text-[13px] font-bold text-muted">
                 {id === "done" ? "Completed quests land here" : "Drag an active quest here"}
               </p>
               <GhostList count={2} label={id === "done" ? "Cleared" : "Active"} className="max-w-[220px]" />

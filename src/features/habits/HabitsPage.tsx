@@ -77,11 +77,11 @@ export function HabitsPage() {
             <div key={h.id} className="tile flex flex-col gap-3 border border-border-strong/20 bg-surface">
               <div className="flex items-center gap-3">
                 <IconBadge color={h.color}><Ic size={22} weight="duotone" /></IconBadge>
-                <div className="min-w-0 flex-1"><p className="truncate font-bold">{h.name}</p><p className="num flex items-center gap-1 text-xs text-muted"><Fire size={13} weight="fill" className="text-orange" />{st.current} now · best {st.best}</p></div>
-                <button aria-label={on ? `Uncheck ${h.name}` : `Check ${h.name}`} aria-pressed={on} onClick={() => void toggle(h.id, h.name)} className={`grid size-11 place-items-center rounded-full border-[1.5px] border-border-strong transition active:scale-95 ${on ? "bg-primary text-on-primary" : "bg-surface"}`}><Check size={20} weight="bold" /></button>
+                <div className="min-w-0 flex-1"><p className="truncate font-bold">{h.name}</p><p className="num flex items-center gap-1 text-[13px] text-muted"><Fire size={13} weight="fill" className="text-orange" />{st.current} now · best {st.best}</p></div>
+                <button aria-label={on ? `Uncheck ${h.name}` : `Check ${h.name}`} aria-pressed={on} onClick={() => void toggle(h.id, h.name)} className={`grid size-11 place-items-center rounded-full border-[1.5px] border-border-strong transition-transform duration-150 active:scale-95 ${on ? "bg-primary text-on-primary" : "bg-surface"}`}><Check size={20} weight="bold" /></button>
               </div>
               <Heat days={days} color={h.color} />
-              <button className="self-end text-xs font-semibold text-muted hover:text-fg" onClick={() => void deleteWithUndo(habitsRepo, h.id, "habit")}><Trash size={14} className="mr-1 inline" />Remove</button>
+              <button className="self-end inline-flex min-h-[44px] sm:min-h-0 items-center text-[13px] font-semibold text-muted hover:text-fg transition-colors" onClick={() => void deleteWithUndo(habitsRepo, h.id, "habit")}><Trash size={14} className="mr-1 inline" />Remove</button>
             </div>
           );
         })}
@@ -90,13 +90,13 @@ export function HabitsPage() {
   );
   const pctDone = habits.length ? Math.round((doneToday / habits.length) * 100) : 0;
   const side = (
-    <BentoCard title="Consistency" subtitle="Last 12 weeks, all habits" className="h-full surface-inverse" bodyClassName="justify-between gap-3">
+    <BentoCard title="Consistency" subtitle="Last 12 weeks, all habits" className="h-full" bodyClassName="justify-between gap-3">
       <div>
-        <p className="text-[11px] font-extrabold uppercase tracking-wider text-muted">Today&apos;s rate</p>
+        <p className="text-[13px] font-bold text-muted">Today&apos;s rate</p>
         <p className="font-display num text-5xl font-extrabold leading-none mt-1"><CountUp value={pctDone} />%</p>
       </div>
-      <p className="text-xs text-muted">of today&apos;s habits complete. A streak shield from Alchemy forgives one missed day.</p>
-      <div className="rounded-2xl border border-line bg-soft p-3">
+      <p className="text-[13px] text-muted">of today&apos;s habits complete. A streak shield from Alchemy forgives one missed day.</p>
+      <div className="border-t border-line/30 pt-3">
         <Heat days={new Set(logs.map((l) => l.date))} color="var(--domain-stats-fill)" />
       </div>
     </BentoCard>
