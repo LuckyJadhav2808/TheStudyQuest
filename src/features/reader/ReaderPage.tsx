@@ -623,10 +623,11 @@ export function ReaderPage() {
                       {doc.rows.map((r, i) => (
                         <tr key={i} className={i === 0 ? "font-bold bg-surface/50" : "border-t border-line/10"}>
                           {r.map((c, j) => (
-                            <td key={j} className="num px-2 py-1.5">
+                            <td key={j} className="num px-2 py-1.5 align-top whitespace-pre-wrap">
                               {editing ? (
-                                <input
-                                  className="w-full min-w-16 rounded border border-line/50 bg-surface/70 px-1.5 py-0.5 text-xs outline-none focus:border-border-strong"
+                                <textarea
+                                  rows={Math.max(1, c.split("\n").length)}
+                                  className="w-full min-w-16 resize-y rounded border border-line/50 bg-surface/70 px-1.5 py-0.5 text-xs outline-none focus:border-border-strong"
                                   value={c}
                                   onChange={(e) => {
                                     const val = e.target.value;

@@ -9,7 +9,7 @@ import { renderMermaid } from "@/lib/markdown";
 const MERMAID_TEMPLATES: { label: string; code: string }[] = [
   {
     label: "Flowchart",
-    code: "graph TD\n  A[Read Chapter] --> B{Understood?}\n  B -- Yes --> C[Solve Practice Problems]\n  B -- No --> D[Review Summary Notes]\n  D --> B",
+    code: 'graph TD\n  A["Read Chapter<br/>Highlight Key Terms"] --> B{Understood?}\n  B -- Yes --> C["Solve Practice<br/>Problems"]\n  B -- No --> D["Review Summary<br/>& Examples"]\n  D --> B',
   },
   {
     label: "Mindmap",
@@ -168,12 +168,17 @@ export function MermaidModal({
               ))}
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
-              <textarea
-                className="input !min-h-64 font-mono text-xs"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                aria-label="Mermaid source"
-              />
+              <div className="flex flex-col gap-1.5">
+                <textarea
+                  className="input !min-h-64 font-mono text-xs"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  aria-label="Mermaid source"
+                />
+                <p className="text-[11px] text-muted">
+                  Tip: Use <code className="font-mono">&lt;br/&gt;</code> inside quotes for multiline node labels.
+                </p>
+              </div>
               <div className="min-h-64 overflow-auto rounded-[24px] border border-line/30 bg-white p-3 text-ink">
                 <div ref={host} />
                 {err && <p className="text-xs text-[var(--danger-text)]">{err}</p>}

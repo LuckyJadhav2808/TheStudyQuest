@@ -111,7 +111,7 @@ function domToMd(node: Node): string {
   }
   if (tag === "table") {
     const rows = Array.from(el.querySelectorAll("tr")).map((tr) =>
-      Array.from(tr.children).map((cell) => domToMd(cell).trim().replace(/\|/g, "\\|").replace(/\n+/g, " "))
+      Array.from(tr.children).map((cell) => domToMd(cell).trim().replace(/\|/g, "\\|").replace(/\n+/g, "<br>"))
     );
     if (rows.length === 0) return "";
     const cols = Math.max(...rows.map((r) => r.length));

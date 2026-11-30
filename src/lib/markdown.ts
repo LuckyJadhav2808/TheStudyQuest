@@ -59,6 +59,8 @@ export async function renderMermaid(svgHost: HTMLElement, code: string, id: stri
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
+    flowchart: { htmlLabels: true, wrappingWidth: 220 },
+    markdownAutoWrap: true,
     theme: dark ? "dark" : "base",
     themeVariables: dark
       ? {
