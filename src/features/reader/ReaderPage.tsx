@@ -13,7 +13,8 @@ import { askAI } from "@/lib/aiClient";
 import { strobiSay } from "@/features/strobi/toast";
 import { downloadBlob } from "@/lib/utils";
 import { bionic, docxToHtml, epubText, htmlToDocxBlob, ocrPdfPages, pdfText, pptxText, renderPdf, renderPptx, rowsToCsv, rowsToXlsxBlob, sheetRows, textToDocxBlob, textToPptxBlob } from "./docUtils";
-import { ReaderRichEditor } from "./ReaderRichEditor";
+import { ReaderRichEditor, triggerWordPrint } from "./ReaderRichEditor";
+import { applyReadModePagination, PAGE_MARGINS, PAGE_SIZES, type PageMargin, type PageSize } from "./WordPagination";
 import { StudioTools } from "./StudioTools";
 
 type Doc = { name: string; kind: "pdf" | "docx" | "sheet" | "text" | "pptx"; text: string; html?: string; rows?: string[][]; buf?: ArrayBuffer };
@@ -45,8 +46,12 @@ export function ReaderPage() {
   const [editing, setEditing] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
   const [zoom, setZoom] = useState<85 | 100 | 125>(100);
+  const [pageSize, setPageSize] = useState<PageSize>("letter");
+  const [pageMargin, setPageMargin] = useState<PageMargin>("normal");
+  const [pageInfo, setPageInfo] = useState({ pageCount: 1, activePage: 1 });
   const host = useRef<HTMLDivElement>(null);
   const pptxHost = useRef<HTMLDivElement>(null);
+  const readSheetRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -71,6 +76,17 @@ export function ReaderPage() {
       window.speechSynthesis?.cancel();
     };
   }, []);
+
+  useEffect(() => {
+    if (editing || !doc) return;
+    if ((doc.kind === "pdf" || doc.kind === "pptx") && mode === "page") return;
+    if (doc.kind === "sheet") return;
+    const raf = requestAnimationFrame(() => {
+      const count = applyReadModePagination(readSheetRef.current, pageSize, pageMargin);
+      setPageInfo((prev) => (prev.pageCount === count && prev.activePage === 1 ? prev : { pageCount: count, activePage: 1 }));
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [doc, mode, editing, bio, fontSize, fontFamily, lineSpacing, pageSize, pageMargin]);
 
   useEffect(() => {
     if (editing) return;
@@ -548,6 +564,11 @@ export function ReaderPage() {
               textClassName={textSizeCls}
               surfaceClassName={READ_SURFACE[surface].cls}
               zoom={zoom}
+              pageSize={pageSize}
+              pageMargin={pageMargin}
+              onPageSizeChange={setPageSize}
+              onPageMarginChange={setPageMargin}
+              onPaginationChange={setPageInfo}
               onChange={({ html, text }) => {
                 setDoc((d) => (d ? { ...d, html, text } : d));
               }}
@@ -556,6 +577,7 @@ export function ReaderPage() {
             <ScrollArea
               onMouseUp={captureSelection}
               onKeyUp={captureSelection}
+              style={{ "--sq-desk-bg": "color-mix(in srgb, var(--bg) 82%, black 6%)" } as React.CSSProperties}
               className="select-text flex-1 min-h-0 rounded-[20px] border border-line/30 bg-soft/80 px-3 py-5 sm:px-8 sm:py-8"
             >
               {doc.kind === "pdf" && mode === "page" ? (
@@ -632,12 +654,17 @@ export function ReaderPage() {
                 </div>
               ) : (
                 <div
+                  ref={readSheetRef}
                   style={{
                     zoom: zoom / 100,
-                    backgroundImage:
-                      "repeating-linear-gradient(to bottom, transparent 0, transparent 1054px, rgba(128,128,128,0.16) 1054px, rgba(128,128,128,0.16) 1056px)",
+                    maxWidth: `${PAGE_SIZES[pageSize].width}px`,
+                    minHeight: `${PAGE_SIZES[pageSize].height}px`,
+                    paddingTop: `${PAGE_MARGINS[pageMargin].top}px`,
+                    paddingBottom: `${PAGE_MARGINS[pageMargin].bottom}px`,
+                    paddingLeft: `${PAGE_MARGINS[pageMargin].x}px`,
+                    paddingRight: `${PAGE_MARGINS[pageMargin].x}px`,
                   }}
-                  className={`mx-auto w-full max-w-[816px] min-h-[1056px] rounded-[4px] border border-line/40 px-7 py-9 sm:px-16 sm:py-14 shadow-[0_4px_20px_rgba(0,0,0,0.08)] transition-colors ${READ_SURFACE[surface].cls}`}
+                  className={`sq-print-sheet mx-auto w-full rounded-[4px] border border-line/40 shadow-[0_4px_20px_rgba(0,0,0,0.08)] transition-colors ${READ_SURFACE[surface].cls}`}
                 >
                   {doc.kind === "docx" && !bio && doc.html ? (
                     <div className={`prose-sq ${textSizeCls}`} dangerouslySetInnerHTML={{ __html: doc.html }} />
@@ -655,25 +682,57 @@ export function ReaderPage() {
                 <span>{doc.rows.length} rows × {doc.rows[0]?.length ?? 0} cols</span>
               ) : (
                 <>
+                  <span>Page {pageInfo.activePage} of {pageInfo.pageCount}</span>
                   <span>{doc.text.trim() ? doc.text.trim().split(/\s+/).length : 0} words</span>
                   <span>{doc.text.length} chars</span>
-                  <span>~{Math.max(1, Math.ceil((doc.text.trim().split(/\s+/).filter(Boolean).length || 1) / 300))} {doc.kind === "pptx" ? "slides" : "pages"}</span>
                 </>
               )}
             </div>
-            <div className="flex items-center gap-1" role="group" aria-label="Page zoom">
-              {([85, 100, 125] as const).map((z) => (
-                <button
-                  key={z}
-                  type="button"
-                  onClick={() => setZoom(z)}
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
-                    zoom === z ? "bg-surface-inverse text-on-inverse" : "hover:bg-soft text-muted"
-                  }`}
-                >
-                  {z}%
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center gap-2">
+              {doc.kind !== "sheet" && !editing && (
+                <>
+                  <select
+                    aria-label="Paper size"
+                    value={pageSize}
+                    onChange={(e) => setPageSize(e.target.value as PageSize)}
+                    className="rounded-full border border-line/50 bg-surface px-2 py-0.5 text-[11px] font-semibold text-fg outline-none cursor-pointer"
+                  >
+                    <option value="letter">Letter</option>
+                    <option value="a4">A4</option>
+                  </select>
+                  <select
+                    aria-label="Page margins"
+                    value={pageMargin}
+                    onChange={(e) => setPageMargin(e.target.value as PageMargin)}
+                    className="rounded-full border border-line/50 bg-surface px-2 py-0.5 text-[11px] font-semibold text-fg outline-none cursor-pointer"
+                  >
+                    <option value="normal">Normal</option>
+                    <option value="narrow">Narrow</option>
+                    <option value="wide">Wide</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => triggerWordPrint(pageSize, pageMargin)}
+                    className="rounded-full border border-line/50 bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-fg hover:border-border-strong"
+                  >
+                    Print / PDF
+                  </button>
+                </>
+              )}
+              <div className="flex items-center gap-1" role="group" aria-label="Page zoom">
+                {([85, 100, 125] as const).map((z) => (
+                  <button
+                    key={z}
+                    type="button"
+                    onClick={() => setZoom(z)}
+                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold transition ${
+                      zoom === z ? "bg-surface-inverse text-on-inverse" : "hover:bg-soft text-muted"
+                    }`}
+                  >
+                    {z}%
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
