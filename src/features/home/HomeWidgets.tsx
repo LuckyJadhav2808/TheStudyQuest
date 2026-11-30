@@ -5,7 +5,7 @@ import NumberFlow from "@number-flow/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { ArrowUpRight, Cards, Check, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
 import { differenceInCalendarDays, parseISO, subDays, format } from "date-fns";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CurvedCorner } from "@/components/shapes";
 import { BentoCard } from "@/components/shell/BentoCard";
@@ -19,7 +19,9 @@ import { StrobiFace } from "@/features/strobi/StrobiFace";
 import { db } from "@/core/db";
 import { emit } from "@/core/events";
 import { examsRepo, flashcardsRepo, habitsRepo, notesRepo, tasksRepo } from "@/core/repos";
-import { updateSettings, useSettings } from "@/core/settings";
+import { updateSettings, useGame, useSettings } from "@/core/settings";
+import { levelProgress } from "@/core/gamification";
+import { strobiSay } from "@/features/strobi/toast";
 import { useRows } from "@/features/shared/hooks";
 import { RadialTimer } from "@/features/timer/RadialTimer";
 import { useTimer } from "@/features/timer/useTimer";
@@ -96,7 +98,10 @@ export function ExamTile() {
 
 export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => void }) {
   const t = useTimer();
+  const g = useGame();
   const s = useSettings();
+  const lp = levelProgress(g.xp);
+  const xpLeft = Math.max(0, lp.need - lp.into);
   const today = todayKey();
   const logs = useLiveQuery(() => db.studyLogs.where("date").equals(today).toArray(), [today], []);
   const todayMin = (logs ?? []).filter((l) => !l.deletedAt).reduce((a, l) => a + l.minutes, 0);
@@ -155,6 +160,9 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
               <span className="num text-fg"><NumberFlow value={todayMin} />/{s.focusGoalMin}m</span>
             </div>
             <ProgressBar pct={s.focusGoalMin > 0 ? Math.min(1, todayMin / s.focusGoalMin) : 0} className="!h-1.5" />
+            <p className="mt-1.5 text-[13px] font-medium text-muted num">
+              {xpLeft} XP to Lv {lp.level + 1}
+            </p>
           </div>
           <Illustration name="desk" tone="focus" className="hidden xl:block w-24 h-14 opacity-80 mt-auto" />
         </div>
@@ -204,7 +212,22 @@ export function QuestsCard() {
                   return (
                     <button
                       key={t.id}
-                      onClick={() => void tasksRepo.update(t.id, { status: "done", completedAt: Date.now() }).then(() => emit("task.completed", { priority: t.priority, title: t.title }))}
+                      onClick={() => {
+                        const prevStatus = t.status;
+                        void tasksRepo
+                          .update(t.id, { status: "done", completedAt: Date.now() })
+                          .then(() => {
+                            emit("task.completed", { priority: t.priority, title: t.title });
+                            strobiSay(`Completed "${t.title}"`, "undo", {
+                              duration: 6000,
+                              action: {
+                                label: "Undo",
+                                onClick: () =>
+                                  void tasksRepo.update(t.id, { status: prevStatus, completedAt: undefined }),
+                              },
+                            });
+                          });
+                      }}
                       className="flex flex-col gap-2 rounded-[22px] border border-border-strong/40 p-3.5 text-left text-on-primary transition-transform duration-150 ease-out hover:-translate-y-0.5 active:scale-[0.98]"
                       style={{ background: CARD_FILL[t.priority] ?? "var(--domain-quests-fill)" }}
                       aria-label={`Complete ${t.title}`}
@@ -289,13 +312,21 @@ export function VelocityCard() {
   const maxDomain = Math.max(s.focusGoalMin, ...data.map((d) => d.displayMin));
 
   const todayMin = raw[6]?.min ?? 0;
+  const yesterdayMin = raw[5]?.min ?? 0;
+  const deltaMin = todayMin - yesterdayMin;
+  const chartSummary = `7-day focus: ${raw.map((d) => `${d.day} ${d.min}m`).join(", ")}. Total ${(total / 60).toFixed(1)} hours.`;
 
   return (
     <BentoCard
       title="Study velocity"
-      subtitle={allEmpty ? "Your week starts here." : `Goal ${s.focusGoalMin}m / day`}
+      subtitle={allEmpty ? "Your week starts here" : `Goal ${s.focusGoalMin}m / day`}
       action={
         <div className="flex items-center gap-2">
+          {!allEmpty && (
+            <span className="hidden sm:inline-flex rounded-full bg-white/10 px-2 py-0.5 text-[11px] font-bold num">
+              {deltaMin >= 0 ? `+${deltaMin}m` : `${deltaMin}m`} vs yest
+            </span>
+          )}
           <TickGauge pct={s.focusGoalMin > 0 ? todayMin / s.focusGoalMin : 0} className="w-12" />
           <span className="font-display num text-base sm:text-lg font-bold text-[var(--domain-stats-fill)]">{(total / 60).toFixed(1)}h</span>
         </div>
@@ -303,28 +334,32 @@ export function VelocityCard() {
       className="h-full gap-0.5 surface-inverse relative"
     >
       {allEmpty && (
-        <div className="pointer-events-none absolute right-3 bottom-7 z-10 opacity-85" aria-hidden>
+        <div className="pointer-events-none absolute inset-x-4 bottom-8 z-10 flex items-center justify-between" aria-hidden>
+          <span className="rounded-full bg-surface/85 px-2.5 py-0.5 text-xs font-semibold text-fg shadow-2xs">
+            Your week starts here
+          </span>
           <StrobiFace mood="idle" size={28} />
         </div>
       )}
-      <DeferredMount className="h-full min-h-0 w-full flex-1 pt-0.5">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
-            <defs>
-              <pattern id="sq-vel-hatch" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
-                <rect width="6" height="6" fill="var(--primary)" />
-                <line x1="0" y1="0" x2="0" y2="6" stroke="var(--on-primary)" strokeWidth="2.5" strokeOpacity="0.35" />
-              </pattern>
-            </defs>
-            <YAxis hide domain={[0, maxDomain]} />
-            <XAxis
-              dataKey="day"
-              tickLine={false}
-              axisLine={false}
-              height={14}
-              dy={1}
-              tick={{ fontSize: 9.5, fill: "var(--muted)", fontWeight: 700 }}
-            />
+      <div role="img" aria-label={chartSummary} className="h-full min-h-0 w-full flex-1 pt-0.5">
+        <DeferredMount className="h-full min-h-0 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
+              <defs>
+                <pattern id="sq-vel-hatch" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+                  <rect width="6" height="6" fill="var(--primary)" />
+                  <line x1="0" y1="0" x2="0" y2="6" stroke="var(--on-primary)" strokeWidth="2.5" strokeOpacity="0.35" />
+                </pattern>
+              </defs>
+              <YAxis hide domain={[0, maxDomain]} />
+              <XAxis
+                dataKey="day"
+                tickLine={false}
+                axisLine={false}
+                height={18}
+                dy={2}
+                tick={{ fontSize: 11, fill: "var(--muted)", fontWeight: 700 }}
+              />
             <Tooltip
               cursor={false}
               formatter={(_v, _n, item) => [`${(item?.payload as { min: number })?.min ?? 0} min`, "Focus"]}
@@ -357,6 +392,7 @@ export function VelocityCard() {
           </BarChart>
         </ResponsiveContainer>
       </DeferredMount>
+      </div>
     </BentoCard>
   );
 }
@@ -366,7 +402,17 @@ const EQ_HEIGHTS = [42, 78, 56, 92, 64, 85, 48, 72];
 export function LoFiCard() {
   const { vols, preset, stopAll } = useAmbient();
   const yt = useYtMusic();
+  const [tabVisible, setTabVisible] = useState(true);
+
+  useEffect(() => {
+    const sync = () => setTabVisible(!document.hidden);
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, []);
+
   const playing = CHANNELS.some((c) => vols[c.id] > 0) || yt.playing;
+  const animateVisual = playing && tabVisible;
   const activeTrack = yt.tracks.find((t) => t.id === yt.activeId) ?? yt.tracks[0];
 
   return (
@@ -375,7 +421,7 @@ export function LoFiCard() {
       subtitle={yt.playing && activeTrack ? `YT · ${activeTrack.title}` : "Rain & Cafe · YT Music"}
       action={
         <button
-          className={`chip !min-h-7 text-[11px] ${yt.playing ? "bg-teal text-ink font-bold" : ""}`}
+          className={`chip !min-h-[44px] sm:!min-h-7 !px-3 text-[13px] sm:text-xs ${yt.playing ? "bg-teal text-ink font-bold" : ""}`}
           aria-pressed={yt.playing}
           disabled={!activeTrack}
           onClick={yt.toggle}
@@ -396,10 +442,10 @@ export function LoFiCard() {
               className="size-10 shrink-0 rounded-xl border border-border-strong/50 object-cover"
             />
           ) : (
-            <GenerativeCover seed={playing ? "lofi-live" : "lofi-idle"} tone="tools" playing={playing} className="size-10" />
+            <GenerativeCover seed={animateVisual ? "lofi-live" : "lofi-idle"} tone="tools" playing={animateVisual} className="size-10" />
           )}
           <button
-            className="btn btn-lime btn-icon size-10 shrink-0"
+            className="btn btn-lime btn-icon size-11 sm:size-10 shrink-0"
             aria-label={playing ? "Pause lo-fi" : "Play lo-fi"}
             onClick={() => {
               if (yt.playing) yt.pause();
@@ -410,14 +456,16 @@ export function LoFiCard() {
             {playing ? <Pause weight="fill" size={18} /> : <Play weight="fill" size={18} />}
           </button>
 
-          {/* Equaliser bars (animate when playing, paused when stopped) */}
+          {/* Equaliser bars (GPU scaleY transform, pauses when tab hidden or reduced-motion) */}
           <div className="flex h-9 flex-1 items-end gap-1.5 rounded-2xl bg-soft/70 px-3 py-1.5" aria-hidden>
             {EQ_HEIGHTS.map((h, i) => (
               <span
                 key={i}
-                className={`flex-1 rounded-full transition-all duration-300 ${playing ? "bg-lime border border-ink/50 animate-pulse" : "bg-fg/15"}`}
+                className={`h-full flex-1 origin-bottom rounded-full transition-transform duration-300 ease-out motion-reduce:animate-none ${
+                  animateVisual ? "bg-lime border border-ink/50 animate-pulse" : "bg-fg/15"
+                }`}
                 style={{
-                  height: playing ? `${h}%` : `${Math.round(h * 0.45)}%`,
+                  transform: `scaleY(${playing ? h / 100 : (h * 0.45) / 100})`,
                   animationDelay: `${i * 110}ms`,
                 }}
               />

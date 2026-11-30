@@ -42,7 +42,7 @@ export function Home() {
         <button
           type="button"
           onClick={() => setPicker(true)}
-          className="chip !min-h-8 !px-3 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
+          className="chip !min-h-[44px] sm:!min-h-8 !px-3.5 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
         >
           <SlidersHorizontal size={14} weight="bold" />
           <span>Widgets</span>
