@@ -88,17 +88,19 @@ export function SettingsPage() {
       <div className="h-full min-h-0 w-full">
         <BentoCard
           action={
-            <Segmented<TabKey>
-              value={tab}
-              onChange={setTab}
-              options={[
-                { value: "profile", label: "Profile" },
-                { value: "look", label: "Look & Sound" },
-                { value: "ai", label: "AI" },
-                { value: "data", label: "Data" },
-                { value: "features", label: "Features" },
-              ]}
-            />
+            <div className="max-w-full overflow-x-auto no-scrollbar">
+              <Segmented<TabKey>
+                value={tab}
+                onChange={setTab}
+                options={[
+                  { value: "profile", label: "Profile" },
+                  { value: "look", label: "Look & Sound" },
+                  { value: "ai", label: "AI" },
+                  { value: "data", label: "Data" },
+                  { value: "features", label: "Features" },
+                ]}
+              />
+            </div>
           }
           className="h-full"
         >
@@ -111,13 +113,13 @@ export function SettingsPage() {
                     <SeededAvatar seed={s.avatarSeed || "strobi"} size={80} className="shadow-sm" />
                     <div>
                       <p className="font-display text-xl font-extrabold">{s.name}</p>
-                      <span className="inline-flex items-center gap-1.5 mt-1 rounded-full border border-border-strong/40 bg-primary px-3 py-0.5 text-[11px] font-bold text-on-primary">
+                      <span className="inline-flex items-center gap-1.5 mt-1 rounded-full border border-border-strong/40 bg-primary px-3 py-0.5 text-[13px] font-bold text-on-primary">
                         <Illustration name="rank-badge" tone="notes" rank={lp.level} className="size-4" />
                         {s.title}
                       </span>
                     </div>
                     <div className="w-full pt-1 flex flex-col gap-1.5">
-                      <div className="flex items-center justify-between text-xs font-bold">
+                      <div className="flex items-center justify-between text-[13px] font-bold">
                         <span>Lv {lp.level}</span>
                         <span className="num text-muted">{lp.into} / {lp.need} XP</span>
                       </div>
@@ -126,21 +128,21 @@ export function SettingsPage() {
                   </div>
 
                   {/* Lifetime Stats */}
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-line/15">
-                    <div className="rounded-xl bg-surface/80 p-2.5 text-center">
-                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-muted">Focus</span>
+                  <div className="grid grid-cols-2 border-t border-line/20 pt-3 gap-3">
+                    <div className="text-center">
+                      <span className="block text-[13px] font-semibold text-muted">Focus</span>
                       <span className="font-display num text-lg font-extrabold">{(g.focusMinutes / 60).toFixed(1)}h</span>
                     </div>
-                    <div className="rounded-xl bg-surface/80 p-2.5 text-center">
-                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-muted">Quests</span>
+                    <div className="text-center border-l border-line/20">
+                      <span className="block text-[13px] font-semibold text-muted">Quests</span>
                       <span className="font-display num text-lg font-extrabold">{g.tasksDone}</span>
                     </div>
-                    <div className="rounded-xl bg-surface/80 p-2.5 text-center">
-                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-muted">Streak</span>
+                    <div className="text-center border-t border-line/20 pt-2">
+                      <span className="block text-[13px] font-semibold text-muted">Streak</span>
                       <span className="font-display num text-lg font-extrabold">{g.streak}d</span>
                     </div>
-                    <div className="rounded-xl bg-surface/80 p-2.5 text-center">
-                      <span className="block text-[10px] font-extrabold uppercase tracking-wider text-muted">Coins</span>
+                    <div className="text-center border-t border-l border-line/20 pt-2">
+                      <span className="block text-[13px] font-semibold text-muted">Coins</span>
                       <span className="font-display num text-lg font-extrabold">{g.coins}</span>
                     </div>
                   </div>
@@ -152,14 +154,14 @@ export function SettingsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line/40 bg-surface-2/60 px-3.5 py-2">
                     <div className="flex items-center gap-2 min-w-0">
                       <span className={`size-2 rounded-full shrink-0 ${cloudUser ? "bg-[var(--success)]" : "bg-muted"}`} />
-                      <span className="truncate text-xs font-bold text-fg">
+                      <span className="truncate text-[13px] font-bold text-fg">
                         {cloudUser ? `Signed in: ${cloudUser.email}` : "Local Guest Profile"}
                       </span>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       {savedFlash && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success-tint)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--success-text)]">
-                          <Check size={11} weight="bold" /> Saved
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--success-tint)] px-2.5 py-0.5 text-[13px] font-extrabold text-[var(--success-text)]">
+                          <Check size={12} weight="bold" /> Saved
                         </span>
                       )}
                       {cloudUser ? (
@@ -170,12 +172,12 @@ export function SettingsPage() {
                             setCloudUser(null);
                             strobiSay("Signed out of Cloud Sync.", "tip");
                           }}
-                          className="chip !min-h-6 !px-2.5 text-[11px] font-bold hover:bg-surface inline-flex items-center gap-1"
+                          className="chip !min-h-[44px] sm:!min-h-8 !px-3 text-[13px] font-bold hover:bg-surface inline-flex items-center gap-1.5"
                         >
-                          <SignOut size={12} /> Sign out
+                          <SignOut size={13} /> Sign out
                         </button>
                       ) : (
-                        <Link href="/login" className="chip !min-h-6 !px-2.5 text-[11px] font-bold bg-primary text-on-primary">
+                        <Link href="/login" className="chip !min-h-[44px] sm:!min-h-8 !px-3 text-[13px] font-bold bg-primary text-on-primary">
                           Sign in / Sync
                         </Link>
                       )}
@@ -186,7 +188,7 @@ export function SettingsPage() {
                     <div className="grid gap-3 sm:grid-cols-2">
                       <Field label="Display name">
                         <input
-                          className="input"
+                          className="input text-base sm:text-sm"
                           value={s.name}
                           onChange={(e) => persist({ name: e.target.value })}
                           onBlur={(e) => {
@@ -197,7 +199,7 @@ export function SettingsPage() {
                       <Field label="Avatar seed">
                         <div className="flex items-center gap-1.5">
                           <input
-                            className="input flex-1"
+                            className="input flex-1 text-base sm:text-sm"
                             value={s.avatarSeed}
                             onChange={(e) => persist({ avatarSeed: e.target.value })}
                           />
@@ -555,10 +557,10 @@ export function SettingsPage() {
                 )}
 
                 <div className="flex flex-wrap gap-2">
-                  <button className="btn btn-ink text-xs" onClick={() => void exportBackup()}>
+                  <button className="btn btn-ink !min-h-[44px] sm:!min-h-9 text-[13px]" onClick={() => void exportBackup()}>
                     Export backup
                   </button>
-                  <button className="btn text-xs" onClick={() => file.current?.click()}>
+                  <button className="btn !min-h-[44px] sm:!min-h-9 text-[13px]" onClick={() => file.current?.click()}>
                     Restore backup
                   </button>
                   <input
@@ -582,19 +584,19 @@ export function SettingsPage() {
 
                 <div className="tile border-[1.5px] border-[var(--danger)]/40 bg-[var(--danger-tint)]/40 p-4 mt-2">
                   <p className="text-sm font-bold text-[var(--danger-text)]">Reset all data</p>
-                  <p className="text-xs text-muted mt-0.5">
+                  <p className="text-[13px] text-muted mt-0.5">
                     Type RESET to wipe every database table on this device. This cannot be undone.
                   </p>
                   <div className="mt-2.5 flex gap-2">
                     <input
-                      className="input !min-h-9"
+                      className="input !min-h-[44px] sm:!min-h-9 text-base sm:text-sm"
                       value={confirm}
                       onChange={(e) => setConfirm(e.target.value)}
                       aria-label="Type RESET to confirm"
                       placeholder="Type RESET"
                     />
                     <button
-                      className="btn border-[var(--danger)] text-[var(--danger-text)] text-xs px-4"
+                      className="btn !min-h-[44px] sm:!min-h-9 border-[var(--danger)] text-[var(--danger-text)] text-[13px] px-4"
                       disabled={confirm !== "RESET"}
                       onClick={async () => {
                         await resetAll();
@@ -610,12 +612,12 @@ export function SettingsPage() {
 
             {tab === "features" && (
               <div className="flex max-w-xl flex-col gap-3 py-2">
-                <p className="text-xs font-bold text-muted uppercase tracking-wide">Feature flags</p>
+                <p className="text-[13px] font-bold text-muted">Feature flags</p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {(Object.keys(DEFAULT_FLAGS) as FlagName[]).map((k) => (
                     <label
                       key={k}
-                      className="tile flex min-h-11 items-center gap-3 p-3 text-xs sm:text-sm font-semibold cursor-pointer hover:bg-soft"
+                      className="tile flex min-h-11 items-center gap-3 p-3 text-[13px] sm:text-sm font-semibold cursor-pointer hover:bg-soft transition-colors"
                     >
                       <Checkbox
                         checked={flags[k]}
