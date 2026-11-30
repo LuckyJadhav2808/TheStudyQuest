@@ -76,24 +76,40 @@ async function getModel(onProgress?: (pct: number, status?: string) => void): Pr
 
     modelPromise = (async () => {
       const device = await pickDevice();
-      try {
+      const loadPipeline = async (targetDevice: "webgpu" | "wasm", allowRemote: boolean) => {
+        env.allowRemoteModels = allowRemote;
         return (await withTimeout(
           pipeline("text2text-generation", "Xenova/LaMini-Flan-T5-77M", {
-            device,
+            device: targetDevice,
             progress_callback,
           }),
-          device === "webgpu" ? 15000 : 120000,
-          "WebGPU initialization timed out"
+          targetDevice === "webgpu" ? 15000 : 120000,
+          targetDevice === "webgpu" ? "WebGPU initialization timed out" : "Model initialization timed out"
         )) as unknown as Text2Text;
+      };
+
+      try {
+        return await loadPipeline(device, !cached);
       } catch (err) {
+        if (cached) {
+          onProgress?.(55, "Completing missing cache files…");
+          try {
+            return await loadPipeline(device, true);
+          } catch (remoteErr) {
+            if (device === "webgpu") {
+              onProgress?.(60, "Switching to WASM runtime…");
+              return await loadPipeline("wasm", true);
+            }
+            throw remoteErr;
+          }
+        }
         if (device === "webgpu") {
           onProgress?.(60, "Switching to WASM runtime…");
-          return (await pipeline("text2text-generation", "Xenova/LaMini-Flan-T5-77M", {
-            device: "wasm",
-            progress_callback,
-          })) as unknown as Text2Text;
+          return await loadPipeline("wasm", true);
         }
         throw err;
+      } finally {
+        env.allowRemoteModels = true;
       }
     })().catch((err) => {
       modelPromise = null;

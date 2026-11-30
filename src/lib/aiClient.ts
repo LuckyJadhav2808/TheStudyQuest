@@ -30,7 +30,7 @@ function pickMode(prompt: string, system?: string): LocalAiMode {
 async function buildTransformerReply(
   prompt: string,
   system?: string,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number, status?: string) => void
 ): Promise<string> {
   const clean = prompt.trim();
   if (!clean) return "Share a topic, excerpt, or question and the local transformer will analyse it.";
@@ -79,9 +79,9 @@ export async function streamAI(
   const last = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
   try {
     opts.onChunk?.("Thinking with on-device transformer...");
-    const full = await buildTransformerReply(last, opts.system, (pct) => {
+    const full = await buildTransformerReply(last, opts.system, (pct, status) => {
       opts.onProgress?.(pct);
-      if (pct < 100) opts.onChunk?.(`Downloading local AI… ${pct}%`);
+      if (pct < 100) opts.onChunk?.(status ? `${status} (${pct}%)` : `Loading local AI… ${pct}%`);
     });
     if (opts.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     opts.onChunk?.(full);
