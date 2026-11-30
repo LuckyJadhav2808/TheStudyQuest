@@ -127,6 +127,78 @@ export async function textToDocxBlob(title: string, text: string): Promise<Blob>
   const doc = new Document({ sections: [{ children }] });
   return Packer.toBlob(doc);
 }
+export async function htmlToDocxBlob(title: string, html: string): Promise<Blob> {
+  const { Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } = await import("docx");
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const children: Array<InstanceType<typeof Paragraph> | InstanceType<typeof Table>> = [];
+
+  const collectRuns = (node: Node, style: { bold?: boolean; italics?: boolean } = {}): InstanceType<typeof TextRun>[] => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const txt = node.textContent ?? "";
+      return txt ? [new TextRun({ text: txt, bold: style.bold, italics: style.italics })] : [];
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return [];
+    const el = node as HTMLElement;
+    const tag = el.tagName.toLowerCase();
+    if (tag === "br") return [new TextRun({ text: "", break: 1 })];
+    const nextStyle = {
+      bold: style.bold || tag === "strong" || tag === "b",
+      italics: style.italics || tag === "em" || tag === "i",
+    };
+    return Array.from(el.childNodes).flatMap((child) => collectRuns(child, nextStyle));
+  };
+
+  const firstHeading = parsed.body.querySelector("h1");
+  if (!firstHeading && title.trim()) {
+    children.push(new Paragraph({ text: title, heading: HeadingLevel.TITLE }));
+  }
+
+  for (const el of Array.from(parsed.body.children)) {
+    const tag = el.tagName.toLowerCase();
+    if (tag === "h1") {
+      children.push(new Paragraph({ children: collectRuns(el), heading: HeadingLevel.HEADING_1 }));
+    } else if (tag === "h2") {
+      children.push(new Paragraph({ children: collectRuns(el), heading: HeadingLevel.HEADING_2 }));
+    } else if (tag === "h3") {
+      children.push(new Paragraph({ children: collectRuns(el), heading: HeadingLevel.HEADING_3 }));
+    } else if (tag === "ul" || tag === "ol") {
+      const items = Array.from(el.querySelectorAll(":scope > li"));
+      items.forEach((li, idx) => {
+        const prefix = tag === "ol" ? `${idx + 1}. ` : "";
+        const runs = collectRuns(li);
+        children.push(
+          new Paragraph({
+            children: prefix ? [new TextRun(prefix), ...runs] : runs,
+            ...(tag === "ul" ? { bullet: { level: 0 } } : {}),
+          })
+        );
+      });
+    } else if (tag === "table") {
+      const rows = Array.from(el.querySelectorAll("tr")).map(
+        (tr) =>
+          new TableRow({
+            children: Array.from(tr.children).map(
+              (cell) =>
+                new TableCell({
+                  children: [new Paragraph({ children: collectRuns(cell) })],
+                })
+            ),
+          })
+      );
+      if (rows.length > 0) {
+        children.push(new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } }));
+      }
+    } else {
+      children.push(new Paragraph({ children: collectRuns(el) }));
+    }
+  }
+
+  if (children.length === 0) {
+    children.push(new Paragraph({ text: title || "Document" }));
+  }
+  const doc = new Document({ sections: [{ children }] });
+  return Packer.toBlob(doc);
+}
 export async function rowsToXlsxBlob(rows: string[][], sheetName = "Sheet1"): Promise<Blob> {
   const XLSX = await import("xlsx");
   const ws = XLSX.utils.aoa_to_sheet(rows);

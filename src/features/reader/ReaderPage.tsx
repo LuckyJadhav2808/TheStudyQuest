@@ -12,7 +12,8 @@ import { notesRepo } from "@/core/repos";
 import { askAI } from "@/lib/aiClient";
 import { strobiSay } from "@/features/strobi/toast";
 import { downloadBlob } from "@/lib/utils";
-import { bionic, docxToHtml, epubText, pdfText, pptxText, renderPdf, renderPptx, rowsToCsv, rowsToXlsxBlob, sheetRows, textToDocxBlob } from "./docUtils";
+import { bionic, docxToHtml, epubText, htmlToDocxBlob, pdfText, pptxText, renderPdf, renderPptx, rowsToCsv, rowsToXlsxBlob, sheetRows, textToDocxBlob } from "./docUtils";
+import { ReaderRichEditor } from "./ReaderRichEditor";
 import { StudioTools } from "./StudioTools";
 
 type Doc = { name: string; kind: "pdf" | "docx" | "sheet" | "text" | "pptx"; text: string; html?: string; rows?: string[][]; buf?: ArrayBuffer };
@@ -135,7 +136,7 @@ export function ReaderPage() {
     }
   }
 
-  async function exportDoc(fmt: "docx" | "txt" | "md" | "xlsx" | "csv" | "notes") {
+  async function exportDoc(fmt: "docx" | "html" | "txt" | "md" | "xlsx" | "csv" | "notes") {
     if (!doc) return;
     const base = doc.name.replace(/\.\w+$/, "") || "document";
     try {
@@ -158,9 +159,18 @@ export function ReaderPage() {
         strobiSay(`Exported ${base}.csv`, "tip");
         return;
       }
+      if (fmt === "html") {
+        const htmlBody = doc.html || `<pre>${doc.text.replace(/</g, "&lt;")}</pre>`;
+        const fullHtml = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${base}</title><style>body{font-family:system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 20px;line-height:1.6;color:#141416}table{border-collapse:collapse;width:100%}th,td{border:1px solid #d4d4d8;padding:8px;text-align:left}</style></head><body>${htmlBody}</body></html>`;
+        downloadBlob(`${base}.html`, fullHtml, "text/html;charset=utf-8");
+        strobiSay(`Exported ${base}.html`, "tip");
+        return;
+      }
       const textBody = doc.kind === "sheet" && doc.rows ? await rowsToCsv(doc.rows) : doc.text;
       if (fmt === "docx") {
-        const blob = await textToDocxBlob(base, textBody);
+        const blob = doc.html
+          ? await htmlToDocxBlob(base, doc.html)
+          : await textToDocxBlob(base, textBody);
         downloadBlob(`${base}.docx`, blob, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
         strobiSay(`Exported ${base}.docx`, "tip");
       } else if (fmt === "md") {
@@ -262,7 +272,7 @@ export function ReaderPage() {
                   aria-label="Export document"
                   value=""
                   onChange={(e) => {
-                    const v = e.target.value as "docx" | "txt" | "md" | "xlsx" | "csv" | "notes" | "";
+                    const v = e.target.value as "docx" | "html" | "txt" | "md" | "xlsx" | "csv" | "notes" | "";
                     if (v) void exportDoc(v);
                   }}
                   className="btn btn-sm appearance-none pr-7 cursor-pointer"
@@ -277,6 +287,7 @@ export function ReaderPage() {
                   ) : (
                     <>
                       <option value="docx">Word (.docx)</option>
+                      <option value="html">HTML (.html)</option>
                       <option value="md">Markdown (.md)</option>
                       <option value="txt">Plain Text (.txt)</option>
                       <option value="notes">Save to Notes</option>
@@ -496,17 +507,17 @@ export function ReaderPage() {
           <ScrollArea
             onMouseUp={captureSelection}
             onKeyUp={captureSelection}
-            className={`flex-1 min-h-0 rounded-[24px] p-4 border border-line/30 transition-colors ${READ_SURFACE[surface].cls}`}
+            className={`select-text flex-1 min-h-0 rounded-[24px] p-4 border border-line/30 transition-colors ${READ_SURFACE[surface].cls}`}
           >
             {editing && doc.kind !== "sheet" ? (
-              <textarea
-                aria-label="Edit document text"
-                value={doc.text}
-                onChange={(e) => {
-                  const nextText = e.target.value;
-                  setDoc((d) => (d ? { ...d, text: nextText, html: undefined } : d));
+              <ReaderRichEditor
+                key={`${doc.name}-edit`}
+                initialHtml={doc.html}
+                initialText={doc.text}
+                textClassName={textSizeCls}
+                onChange={({ html, text }) => {
+                  setDoc((d) => (d ? { ...d, html, text } : d));
                 }}
-                className={`w-full h-full min-h-[340px] resize-none bg-transparent outline-none ${textSizeCls}`}
               />
             ) : (
               <>
