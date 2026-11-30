@@ -119,12 +119,12 @@ function SoundscapeCard() {
           ]}
         />
       }
-      className="h-full surface-inverse"
+      className="h-full"
     >
       {mode === "yt" ? (
         <div className="flex h-full min-h-0 flex-col gap-2.5 pt-1">
           {/* Now Playing Bar */}
-          <div className="flex items-center justify-between gap-2.5 rounded-[20px] border border-line/20 bg-soft/70 px-3.5 py-2.5 shrink-0">
+          <div className="flex items-center justify-between gap-2.5 rounded-[20px] border border-line/30 bg-soft/70 px-3.5 py-2.5 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               {ytThumb(current) ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
@@ -139,18 +139,18 @@ function SoundscapeCard() {
                 </span>
               )}
               <div className="min-w-0">
-                <p className="truncate text-xs font-extrabold text-fg">{current ? current.title : "No song selected"}</p>
-                <p className="truncate text-[10px] text-muted">{current ? current.artist : "Search any song below to play"}</p>
+                <p className="truncate text-[13px] font-extrabold text-fg">{current ? current.title : "No song selected"}</p>
+                <p className="truncate text-[13px] text-muted">{current ? current.artist : "Search any song below to play"}</p>
               </div>
             </div>
             <div className="flex items-center gap-1 shrink-0">
-              <button type="button" disabled={!current} className="btn btn-icon size-8 bg-surface/10 text-fg hover:bg-surface/20 disabled:opacity-40" aria-label="Previous track" onClick={yt.prev}>
+              <button type="button" disabled={!current} className="btn btn-icon size-11 sm:size-8 bg-surface text-fg hover:bg-soft disabled:opacity-40 transition-colors" aria-label="Previous track" onClick={yt.prev}>
                 <SkipBack size={14} weight="fill" />
               </button>
-              <button type="button" disabled={!current} className="btn btn-lime btn-icon size-9 disabled:opacity-40" aria-label={yt.playing ? "Pause music" : "Play music"} onClick={yt.toggle}>
+              <button type="button" disabled={!current} className="btn btn-lime btn-icon size-11 sm:size-9 disabled:opacity-40 transition-transform duration-150" aria-label={yt.playing ? "Pause music" : "Play music"} onClick={yt.toggle}>
                 {yt.playing ? <Pause size={16} weight="fill" /> : <Play size={16} weight="fill" />}
               </button>
-              <button type="button" disabled={!current} className="btn btn-icon size-8 bg-surface/10 text-fg hover:bg-surface/20 disabled:opacity-40" aria-label="Next track" onClick={yt.next}>
+              <button type="button" disabled={!current} className="btn btn-icon size-11 sm:size-8 bg-surface text-fg hover:bg-soft disabled:opacity-40 transition-colors" aria-label="Next track" onClick={yt.next}>
                 <SkipForward size={14} weight="fill" />
               </button>
             </div>
@@ -159,7 +159,7 @@ function SoundscapeCard() {
           {/* Search Any Song or Paste URL */}
           <form onSubmit={(e) => void handleSearch(e)} className="flex items-center gap-1.5 shrink-0">
             <input
-              className="input !min-h-8 flex-1 text-xs"
+              className="input !min-h-[44px] sm:!min-h-8 flex-1 text-base sm:text-[13px]"
               placeholder="Search any song or paste YT URL..."
               aria-label="Search YouTube songs"
               value={query}
@@ -168,7 +168,7 @@ function SoundscapeCard() {
                 if (!e.target.value.trim()) setResults(null);
               }}
             />
-            <button type="submit" disabled={searching} className="btn btn-lime btn-sm !min-h-8 gap-1 shrink-0">
+            <button type="submit" disabled={searching} className="btn btn-lime btn-sm !min-h-[44px] sm:!min-h-8 gap-1 shrink-0 text-[13px]">
               <MagnifyingGlass size={13} weight="bold" />
               {searching ? "..." : "Search"}
             </button>
@@ -176,15 +176,15 @@ function SoundscapeCard() {
 
           <div className="flex items-center justify-between gap-2 shrink-0 px-0.5">
             {results ? (
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted">
+              <span className="text-[13px] font-bold text-muted">
                 Results ({results.length})
               </span>
             ) : (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setYtView("recent")}
-                  className={`text-[10px] font-extrabold uppercase tracking-wider transition ${
+                  className={`text-[13px] font-bold transition-colors ${
                     ytView === "recent" ? "text-fg underline underline-offset-4" : "text-muted hover:text-fg"
                   }`}
                 >
@@ -193,7 +193,7 @@ function SoundscapeCard() {
                 <button
                   type="button"
                   onClick={() => setYtView("saved")}
-                  className={`text-[10px] font-extrabold uppercase tracking-wider transition ${
+                  className={`text-[13px] font-bold transition-colors ${
                     ytView === "saved" ? "text-fg underline underline-offset-4" : "text-muted hover:text-fg"
                   }`}
                 >
@@ -203,17 +203,17 @@ function SoundscapeCard() {
             )}
             <div className="flex items-center gap-2">
               {results ? (
-                <button type="button" onClick={() => { setResults(null); setQuery(""); }} className="text-[10px] font-bold text-primary-text hover:underline">
+                <button type="button" onClick={() => { setResults(null); setQuery(""); }} className="text-[13px] font-bold text-primary-text hover:underline">
                   Show recent
                 </button>
               ) : yt.tracks.length > 0 && ytView === "recent" ? (
                 <button
                   type="button"
                   onClick={() => setSavingPl((v) => !v)}
-                  className="inline-flex items-center gap-1 text-[10px] font-bold text-primary-text hover:underline"
+                  className="inline-flex items-center gap-1 text-[13px] font-bold text-primary-text hover:underline"
                   title="Save current queue as a playlist"
                 >
-                  <BookmarkSimple size={12} weight="bold" />
+                  <BookmarkSimple size={13} weight="bold" />
                   Save
                 </button>
               ) : null}
@@ -428,11 +428,11 @@ export function TimerPage() {
       : "idle";
   const companionLine =
     t.shield < 60 && t.running
-      ? "Shield cracked — stay on tab!"
+      ? "Shield cracked, stay on tab."
       : t.running && t.kind === "focus"
-      ? "Don't interrupt me!"
+      ? "In focus sprint, stay steady."
       : t.kind !== "focus"
-      ? "Break time. Stretch & hydrate."
+      ? "Break time. Stretch and hydrate."
       : "Ready when you are.";
 
   useEffect(() => {
@@ -472,27 +472,25 @@ export function TimerPage() {
       tint="focus"
       hardShadow
       title="Focus Timer"
+      subtitle={companionLine}
       decorations={<Illustration name="horizon" tone="focus" className="pointer-events-none absolute inset-x-0 bottom-0 h-28 w-full opacity-50" />}
       action={
-        <Segmented<TimerKind>
-          value={t.kind}
-          onChange={t.setKind}
-          options={[
-            { value: "focus", label: "Focus" },
-            { value: "short", label: "Short" },
-            { value: "long", label: "Long" },
-          ]}
-        />
+        <div className="flex items-center gap-2">
+          <StrobiFace mood={companionMood} size={26} />
+          <Segmented<TimerKind>
+            value={t.kind}
+            onChange={t.setKind}
+            options={[
+              { value: "focus", label: "Focus" },
+              { value: "short", label: "Short" },
+              { value: "long", label: "Long" },
+            ]}
+          />
+        </div>
       }
       className="h-full"
     >
       <div className="flex h-full min-h-0 w-full flex-col items-center justify-between gap-2 py-1">
-        {/* Live Companion Status Pill */}
-        <div className="inline-flex items-center gap-2 rounded-full border border-border-strong/30 bg-surface/85 px-3 py-1 shadow-2xs shrink-0">
-          <StrobiFace mood={companionMood} size={24} />
-          <span className="text-xs font-extrabold tracking-tight text-fg">{companionLine}</span>
-        </div>
-
         <div
           style={{ containerType: "size" }}
           className="flex min-h-36 flex-1 w-full items-center justify-center overflow-hidden"
@@ -502,15 +500,15 @@ export function TimerPage() {
 
         <div className="flex items-center gap-2 shrink-0">
           <button
-            className="btn btn-lime min-w-32 py-2 font-bold shadow-xs hover:scale-105 active:scale-95 transition"
+            className="btn btn-lime min-w-32 !min-h-11 py-2 font-bold shadow-xs hover:scale-105 active:scale-95 transition-transform duration-150 ease-out"
             onClick={t.running ? t.pause : t.start}
           >
             {t.running ? <><Pause weight="fill" size={18} /> Pause</> : <><Play weight="fill" size={18} /> Start</>}
           </button>
-          <button className="btn btn-icon size-10 bg-surface" aria-label="Reset timer" onClick={t.reset}>
+          <button className="btn btn-icon size-11 sm:size-10 bg-surface transition-colors" aria-label="Reset timer" onClick={t.reset}>
             <ArrowCounterClockwise size={18} weight="bold" />
           </button>
-          <button className="btn btn-icon size-10 bg-surface" aria-label="Zen mode" onClick={enterZen}>
+          <button className="btn btn-icon size-11 sm:size-10 bg-surface transition-colors" aria-label="Zen mode" onClick={enterZen}>
             <ArrowsOut size={18} weight="bold" />
           </button>
         </div>
@@ -519,7 +517,7 @@ export function TimerPage() {
           {PRESETS[t.kind].map((m) => (
             <button
               key={m}
-              className={`chip text-xs ${t.mins[t.kind] === m ? "bg-ink text-paper font-bold" : ""}`}
+              className={`chip !min-h-[44px] sm:!min-h-8 text-[13px] ${t.mins[t.kind] === m ? "bg-ink text-paper font-bold" : ""}`}
               onClick={() => t.setMins(t.kind, m)}
             >
               {m} min
@@ -536,7 +534,7 @@ export function TimerPage() {
           >
             <input
               suppressHydrationWarning
-              className="input !min-h-8 w-20 !px-3 text-xs rounded-full border border-line bg-surface"
+              className="input !min-h-[44px] sm:!min-h-8 w-20 !px-3 text-base sm:text-[13px] rounded-full border border-line bg-surface"
               inputMode="numeric"
               placeholder="Custom"
               aria-label="Custom minutes"
