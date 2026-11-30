@@ -20,7 +20,7 @@ import { strobiSay } from "@/features/strobi/toast";
 import { playSfx } from "@/lib/audio";
 import { switchSurfaceWithRipple, switchThemeWithRipple } from "@/lib/themeRipple";
 import { fetchCloudSession, syncWithCloud, type CloudUser } from "@/lib/cloudSync";
-import { isLocalAiCached, preloadLocalAi } from "@/lib/localAi";
+import { isLocalAiCached, preloadLocalAi, verifyLocalAiCache } from "@/lib/localAi";
 import { startDesktopTour } from "@/lib/tour";
 import { SeededAvatar } from "@/components/illustrations/SeededAvatar";
 import { Illustration } from "@/components/illustrations/Illustration";
@@ -435,6 +435,18 @@ export function SettingsPage() {
                       disabled={dlBusy}
                       onClick={async () => {
                         setDlBusy(true);
+                        if (modelCached) {
+                          setDlStatus("Checking offline cache…");
+                          const info = await verifyLocalAiCache();
+                          if (info.cached) {
+                            setDlPct(100);
+                            setDlStatus(`Cached offline (${info.fileCount} files, ${info.mb} MB)`);
+                            setModelCached(true);
+                            strobiSay(`Verified offline cache (${info.mb} MB ready).`, "tip");
+                            setDlBusy(false);
+                            return;
+                          }
+                        }
                         setDlPct(1);
                         setDlStatus("Starting worker…");
                         try {

@@ -30,16 +30,32 @@ function scheduleUnload(): void {
   }, IDLE_UNLOAD_MS);
 }
 
-/** Checks CacheStorage ("transformers-cache") to see if the local model is cached offline. */
-export async function isLocalAiCached(): Promise<boolean> {
+/** Inspects CacheStorage ("transformers-cache") directly without re-downloading from HuggingFace. */
+export async function verifyLocalAiCache(): Promise<{ cached: boolean; fileCount: number; mb: number }> {
   try {
-    if (typeof caches === "undefined") return false;
+    if (typeof caches === "undefined") return { cached: false, fileCount: 0, mb: 0 };
     const cache = await caches.open("transformers-cache");
     const keys = await cache.keys();
-    return keys.some((req) => /lamini|flan-t5|distilbart|onnx|xenova/i.test(req.url));
+    const matched = keys.filter((req) => /lamini|flan-t5|distilbart|onnx|xenova/i.test(req.url));
+    if (matched.length === 0) return { cached: false, fileCount: 0, mb: 0 };
+    let bytes = 0;
+    for (const req of matched) {
+      const res = await cache.match(req);
+      const len = Number(res?.headers.get("content-length") ?? 0);
+      if (len > 0) bytes += len;
+      else if (res) bytes += (await res.clone().arrayBuffer()).byteLength;
+    }
+    const hasOnnx = matched.some((r) => /\.onnx/i.test(r.url));
+    return { cached: hasOnnx || matched.length >= 3, fileCount: matched.length, mb: Number((bytes / 1048576).toFixed(1)) };
   } catch {
-    return false;
+    return { cached: false, fileCount: 0, mb: 0 };
   }
+}
+
+/** Checks CacheStorage ("transformers-cache") to see if the local model is cached offline. */
+export async function isLocalAiCached(): Promise<boolean> {
+  const info = await verifyLocalAiCache();
+  return info.cached;
 }
 
 /** Pre-downloads and warms up the quantized Transformer model in the Web Worker. */

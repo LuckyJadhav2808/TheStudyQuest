@@ -22,15 +22,37 @@ async function pickDevice(): Promise<"webgpu" | "wasm"> {
   return "wasm";
 }
 
+async function hasOfflineCache(): Promise<boolean> {
+  try {
+    if (typeof caches === "undefined") return false;
+    const cache = await caches.open("transformers-cache");
+    const keys = await cache.keys();
+    return keys.some((req) => /\.onnx/i.test(req.url) && /lamini|flan-t5|xenova/i.test(req.url));
+  } catch {
+    return false;
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(label)), ms);
+    promise.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); }
+    );
+  });
+}
+
 async function getModel(onProgress?: (pct: number, status?: string) => void): Promise<Text2Text> {
   if (!modelPromise) {
     const files = new Map<string, { loaded: number; total: number }>();
-    onProgress?.(1, "Connecting to HuggingFace…");
+    const cached = await hasOfflineCache();
+    onProgress?.(cached ? 50 : 1, cached ? "Loading model from offline cache…" : "Connecting to HuggingFace…");
     const progress_callback = (info: unknown) => {
       const rec = info as { status?: string; file?: string; progress?: number; loaded?: number; total?: number };
       const fileName = rec.file ? rec.file.split("/").pop() : undefined;
       if (rec.status === "initiate" || rec.status === "download") {
-        onProgress?.(Math.max(2, files.size ? 5 : 2), fileName ? `Fetching ${fileName}…` : "Fetching model files…");
+        onProgress?.(Math.max(cached ? 55 : 2, files.size ? 5 : 2), fileName ? `Fetching ${fileName}…` : "Fetching model files…");
         return;
       }
       if (rec.status === "ready") {
@@ -55,13 +77,17 @@ async function getModel(onProgress?: (pct: number, status?: string) => void): Pr
     modelPromise = (async () => {
       const device = await pickDevice();
       try {
-        return (await pipeline("text2text-generation", "Xenova/LaMini-Flan-T5-77M", {
-          device,
-          progress_callback,
-        })) as unknown as Text2Text;
+        return (await withTimeout(
+          pipeline("text2text-generation", "Xenova/LaMini-Flan-T5-77M", {
+            device,
+            progress_callback,
+          }),
+          device === "webgpu" ? 15000 : 120000,
+          "WebGPU initialization timed out"
+        )) as unknown as Text2Text;
       } catch (err) {
         if (device === "webgpu") {
-          onProgress?.(5, "Switching to WASM runtime…");
+          onProgress?.(60, "Switching to WASM runtime…");
           return (await pipeline("text2text-generation", "Xenova/LaMini-Flan-T5-77M", {
             device: "wasm",
             progress_callback,
