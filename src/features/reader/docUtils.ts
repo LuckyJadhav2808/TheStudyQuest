@@ -6,19 +6,28 @@ export async function pdfjs() {
 }
 export async function pdfText(buf: ArrayBuffer): Promise<string> {
   const lib = await pdfjs();
-  const doc = await lib.getDocument({ data: buf.slice(0) }).promise;
+  const doc = await lib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
   const out: string[] = [];
   for (let i = 1; i <= doc.numPages; i++) {
     const tc = await (await doc.getPage(i)).getTextContent();
-    out.push(tc.items.map((it) => ("str" in it ? it.str : "")).join(" "));
+    const pageStr = tc.items.map((it) => ("str" in it ? it.str : "")).join(" ").trim();
+    if (pageStr) out.push(pageStr);
   }
   return out.join("\n\n");
 }
-export async function renderPdf(buf: ArrayBuffer, host: HTMLElement, scale = 1.3, max = 40): Promise<void> {
+export async function renderPdf(
+  buf: ArrayBuffer,
+  host: HTMLElement,
+  scale = 1.3,
+  max = 40,
+  isCancelled?: () => boolean
+): Promise<void> {
   const lib = await pdfjs();
-  const doc = await lib.getDocument({ data: buf.slice(0) }).promise;
+  const doc = await lib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise;
+  if (isCancelled?.()) return;
   host.innerHTML = "";
   for (let i = 1; i <= Math.min(doc.numPages, max); i++) {
+    if (isCancelled?.()) return;
     const page = await doc.getPage(i);
     const vp = page.getViewport({ scale });
     const canvas = document.createElement("canvas");

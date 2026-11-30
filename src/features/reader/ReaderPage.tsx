@@ -70,17 +70,32 @@ export function ReaderPage() {
   }, []);
 
   useEffect(() => {
+    if (editing) return;
+    let cancelled = false;
     if (doc?.kind === "pdf" && doc.buf && mode === "page" && host.current) {
-      void renderPdf(doc.buf, host.current).catch(() => strobiSay("Could not render that PDF.", "error"));
+      void renderPdf(doc.buf, host.current, 1.3, 40, () => cancelled).catch(() => {
+        if (!cancelled) strobiSay("Could not render that PDF.", "error");
+      });
+      return () => {
+        cancelled = true;
+      };
     }
     if (doc?.kind === "pptx" && doc.buf && mode === "page" && pptxHost.current) {
       let destroy: (() => void) | undefined;
       void renderPptx(doc.buf, pptxHost.current)
-        .then((fn) => { destroy = fn; })
-        .catch(() => strobiSay("Could not preview that PPTX.", "error"));
-      return () => destroy?.();
+        .then((fn) => {
+          if (cancelled) fn();
+          else destroy = fn;
+        })
+        .catch(() => {
+          if (!cancelled) strobiSay("Could not preview that PPTX.", "error");
+        });
+      return () => {
+        cancelled = true;
+        destroy?.();
+      };
     }
-  }, [doc, mode]);
+  }, [doc, mode, editing]);
 
   async function open(f: File) {
     window.speechSynthesis?.cancel();
@@ -204,7 +219,11 @@ export function ReaderPage() {
 
   const textView =
     doc &&
-    (bio ? (
+    (!doc.text.trim() ? (
+      <p className="text-sm text-muted italic">
+        No selectable text found in this document (it may be a scanned/image-only file). Click <b>Edit</b> to add text or notes.
+      </p>
+    ) : bio ? (
       <p className={`prose-sq whitespace-pre-wrap ${textSizeCls}`}>
         {bionic(doc.text).map((w, i) => (
           <span key={i}>
@@ -299,7 +318,10 @@ export function ReaderPage() {
           {(doc.kind === "pdf" || doc.kind === "pptx") && (
             <Segmented
               value={mode}
-              onChange={setMode}
+              onChange={(next) => {
+                setEditing(false);
+                setMode(next);
+              }}
               options={[
                 { value: "page", label: doc.kind === "pptx" ? "Slides" : "Pages" },
                 { value: "text", label: "Text" },
