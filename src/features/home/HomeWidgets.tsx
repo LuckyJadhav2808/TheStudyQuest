@@ -182,7 +182,7 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
           </div>
 
           {/* Right: Clean duration switcher + Chest + Next exam link */}
-          <div className="flex flex-col items-center sm:items-end justify-center gap-2.5 shrink-0 min-w-0 max-w-[230px]">
+          <div className="flex w-full max-w-[280px] flex-col items-center justify-center gap-2.5 shrink-0 min-w-0 sm:w-auto sm:max-w-[230px] sm:items-end">
             <div className="inline-flex rounded-full border border-border-strong/50 bg-surface/85 p-0.5 shadow-2xs">
               <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
               <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>

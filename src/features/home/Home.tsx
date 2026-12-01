@@ -63,7 +63,7 @@ export function Home() {
     >
       <div className="flex h-full min-h-0 flex-col gap-3">
         {!hidden.includes("banner") && <HomeBanner subtitle={dateStr || "Make it count."} />}
-        <div className="min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 flex-col">
           <Panels className="h-full sm:grid-cols-2 sm:grid-rows-3 lg:grid-cols-12 lg:grid-rows-[minmax(0,1.25fr)_minmax(0,1fr)]" panels={panels} />
         </div>
       </div>

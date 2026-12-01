@@ -22,13 +22,17 @@ export function HourglassTimer({
   const botFill = Math.max(0.06, progress);
 
   return (
-    <div className="flex items-center gap-3.5" role="timer" aria-label={`${fmtClock(rem)} remaining`}>
+    <div
+      className="flex flex-col items-center gap-2.5 text-center sm:flex-row sm:gap-3.5 sm:text-left"
+      role="timer"
+      aria-label={`${fmtClock(rem)} remaining`}
+    >
       <motion.div
         animate={running ? { rotate: [0, -3, 3, 0] } : { rotate: 0 }}
         transition={running ? { duration: 3.6, repeat: Infinity, ease: "easeInOut" } : { duration: 0.25 }}
-        className="relative grid size-14 shrink-0 place-items-center rounded-2xl border border-line/60 bg-surface/80 shadow-2xs"
+        className="relative grid size-20 shrink-0 place-items-center rounded-2xl border border-line/60 bg-surface/80 shadow-2xs sm:size-16"
       >
-        <svg viewBox="0 0 48 56" className="h-11 w-9 overflow-visible" aria-hidden>
+        <svg viewBox="0 0 48 56" className="h-14 w-11 overflow-visible sm:h-12 sm:w-10" aria-hidden>
           <defs>
             <clipPath id="hg-top">
               <path d="M11 8 H37 L25.5 26 H22.5 Z" />
@@ -92,7 +96,7 @@ export function HourglassTimer({
         </svg>
       </motion.div>
 
-      <div className="min-w-0 text-left">
+      <div className="min-w-0 text-center sm:text-left">
         <div className="font-display num text-3xl sm:text-4xl font-black leading-none tracking-tight text-fg">
           {fmtClock(rem)}
         </div>

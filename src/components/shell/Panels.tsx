@@ -38,7 +38,7 @@ export function Panels({ panels, className, defaultId }: { panels: Panel[]; clas
   }
   const cur = panels[Math.min(idx, panels.length - 1)];
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex h-full min-h-0 flex-1 flex-col">
       <div role="tablist" className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto rounded-t-[24px] bg-surface-2 px-3 pt-2">
         {panels.map((p, i) => (
           <NotchTab key={p.id} role="tab" active={i === idx} onClick={() => setIdx(i)}>{p.label}</NotchTab>
