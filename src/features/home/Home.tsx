@@ -9,8 +9,9 @@ import { PageFrame } from "@/components/ui/misc";
 import { updateSettings, useSettings } from "@/core/settings";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FlowStation, LoFiCard, NotesDeck, QuestsCard, VelocityCard } from "./HomeWidgets";
+import { HomeBanner } from "./HomeBanner";
 
-const WIDGETS = [["streak", "Streak sticker"], ["chest", "Daily chest"], ["exam", "Exam radar"], ["velocity", "Study velocity"], ["lofi", "Lo-Fi player"], ["notes", "Notes deck"]] as const;
+const WIDGETS = [["banner", "Scenic sky banner"], ["streak", "Streak sticker"], ["chest", "Daily chest"], ["exam", "Exam radar"], ["velocity", "Study velocity"], ["lofi", "Lo-Fi player"], ["notes", "Notes deck"]] as const;
 const SPAN: Record<number, string> = { 1: "lg:col-span-12", 2: "lg:col-span-6", 3: "lg:col-span-4" };
 
 const emptySubscribe = () => () => {};
@@ -60,7 +61,12 @@ export function Home() {
         </div>
       }
     >
-      <Panels className="sm:grid-cols-2 sm:grid-rows-3 lg:grid-cols-12 lg:grid-rows-6" panels={panels} />
+      <div className="flex h-full min-h-0 flex-col gap-3">
+        {!hidden.includes("banner") && <HomeBanner subtitle={dateStr || "Make it count."} />}
+        <div className="min-h-0 flex-1">
+          <Panels className="sm:grid-cols-2 sm:grid-rows-3 lg:grid-cols-12 lg:grid-rows-6" panels={panels} />
+        </div>
+      </div>
       <Modal open={picker} onClose={() => setPicker(false)} title="Dashboard widgets">
         <div className="flex flex-col gap-2">
           {WIDGETS.map(([id, label]) => (
