@@ -23,7 +23,7 @@ export function HorizonDotGlow({
         className="absolute inset-0"
         style={{
           backgroundImage:
-            "radial-gradient(62% 85% at 24% 100%, rgba(56, 114, 130, 0.34) 0%, transparent 72%), radial-gradient(68% 92% at 78% 100%, rgba(36, 72, 136, 0.38) 0%, transparent 74%), radial-gradient(45% 60% at 50% 100%, rgba(232, 80, 2, 0.10) 0%, transparent 70%)",
+            "radial-gradient(62% 85% at 24% 100%, rgba(56, 114, 130, 0.36) 0%, transparent 72%), radial-gradient(68% 92% at 78% 100%, rgba(37, 99, 235, 0.38) 0%, transparent 74%), radial-gradient(45% 60% at 50% 100%, rgba(56, 189, 248, 0.14) 0%, transparent 70%)",
         }}
       />
       {/* Fine dot-matrix mesh fading upward into the dark canvas */}

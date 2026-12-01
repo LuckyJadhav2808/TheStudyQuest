@@ -710,6 +710,8 @@ export interface NowPlayingProps {
   defaultTrack?: number;
   /** Start playing on mount. */
   autoPlay?: boolean;
+  /** Compact height mode for Bento dashboard tiles. */
+  compact?: boolean;
   /** Optional controlled playing state synced with external audio. */
   controlledPlaying?: boolean;
   /** The one accent colour: meter, progress and label art. */
@@ -731,6 +733,7 @@ export function NowPlaying({
   tracks = DEFAULT_TRACKS,
   defaultTrack = 0,
   autoPlay = true,
+  compact = false,
   controlledPlaying,
   accent = "var(--primary)",
   glassEffect = false,
@@ -1115,8 +1118,8 @@ export function NowPlaying({
   const body = (
     <>
       <style>{ROLL_KEYFRAMES}</style>
-      <div className="flex items-center gap-5">
-        <div className="relative @[22rem]/now-playing:size-32 size-28 shrink-0">
+      <div className={cn("flex items-center", compact ? "gap-3.5" : "gap-5")}>
+        <div className={cn("relative shrink-0", compact ? "size-16" : "@[22rem]/now-playing:size-32 size-28")}>
           <div
             className="size-full cursor-grab touch-none select-none rounded-full shadow-[0_6px_16px_-6px_rgba(0,0,0,0.45)] active:cursor-grabbing"
             data-now-playing-disc=""
@@ -1135,7 +1138,7 @@ export function NowPlaying({
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span aria-hidden="true" className="flex h-3.5 items-end gap-0.5">
+            <span aria-hidden="true" className="flex h-3 items-end gap-0.5">
               {Array.from({ length: BAR_COUNT }, (_, i) => (
                 <span
                   className="h-full w-[3px] origin-bottom rounded-[1px] bg-(--now-playing-accent)"
@@ -1148,26 +1151,28 @@ export function NowPlaying({
                 />
               ))}
             </span>
-            <span className="font-medium text-[11px] text-zinc-500 uppercase tracking-wider dark:text-zinc-400">
+            <span className="font-medium text-[11px] text-muted uppercase tracking-wider">
               Now playing
             </span>
           </div>
-          <h2 className="mt-2 truncate font-semibold text-base text-zinc-900 dark:text-zinc-50">
+          <h2 className={cn("truncate font-semibold text-fg", compact ? "mt-0.5 text-sm" : "mt-2 text-base")}>
             {track.title}
           </h2>
-          <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">
+          <p className={cn("truncate text-muted", compact ? "text-xs" : "text-sm")}>
             {track.artist}
           </p>
-          <span
-            className="mt-2 inline-block font-mono text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500"
-            ref={rpmRef}
-          >
-            {autoPlay ? "33⅓ rpm" : "0 rpm"}
-          </span>
+          {!compact && (
+            <span
+              className="mt-2 inline-block font-mono text-[11px] text-muted tabular-nums"
+              ref={rpmRef}
+            >
+              {autoPlay ? "33⅓ rpm" : "0 rpm"}
+            </span>
+          )}
         </div>
       </div>
 
-      <div className="mt-5">
+      <div className={compact ? "mt-2" : "mt-5"}>
         <div
           aria-label="Seek"
           aria-valuemax={track.duration}
@@ -1186,7 +1191,7 @@ export function NowPlaying({
         >
           <div className="h-1.5">
             <div
-              className="h-full overflow-hidden rounded-full bg-zinc-200 ring-zinc-400 ring-offset-2 ring-offset-white group-focus-visible/seek:ring-2 dark:bg-zinc-800 dark:ring-offset-zinc-900"
+              className="h-full overflow-hidden rounded-full bg-soft ring-focus ring-offset-2 group-focus-visible/seek:ring-2"
               ref={railRef}
             >
               <div
@@ -1197,40 +1202,43 @@ export function NowPlaying({
             </div>
           </div>
         </div>
-        <div className="mt-2 flex justify-between font-medium text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
+        <div className={cn("flex justify-between font-medium text-xs text-muted tabular-nums", compact ? "mt-1" : "mt-2")}>
           <RollingTime direction={clock.dir} seconds={clock.s} />
           <span>{formatTime(track.duration)}</span>
         </div>
       </div>
 
-      <div className="mt-3 flex items-center justify-center gap-3">
+      <div className={cn("flex items-center justify-center gap-3", compact ? "mt-1.5" : "mt-3")}>
         <button
           aria-label="Previous track"
-          className={ICON_BUTTON}
+          className={cn(ICON_BUTTON, compact && "size-8")}
           onClick={previous}
           type="button"
         >
-          <SkipBack className="size-5" fill="currentColor" />
+          <SkipBack className={compact ? "size-4" : "size-5"} fill="currentColor" />
         </button>
         <button
           aria-label={playing ? "Pause" : "Play"}
-          className="inline-flex size-11 items-center justify-center rounded-full bg-primary text-on-primary transition-colors duration-150 hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          className={cn(
+            "inline-flex items-center justify-center rounded-full bg-primary text-on-primary transition-colors duration-150 hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus",
+            compact ? "size-9" : "size-11"
+          )}
           onClick={togglePlay}
           type="button"
         >
           {playing ? (
-            <Pause className="size-5" fill="currentColor" />
+            <Pause className={compact ? "size-4" : "size-5"} fill="currentColor" />
           ) : (
-            <Play className="size-5 translate-x-px" fill="currentColor" />
+            <Play className={cn(compact ? "size-4" : "size-5", "translate-x-px")} fill="currentColor" />
           )}
         </button>
         <button
           aria-label="Next track"
-          className={ICON_BUTTON}
+          className={cn(ICON_BUTTON, compact && "size-8")}
           onClick={next}
           type="button"
         >
-          <SkipForward className="size-5" fill="currentColor" />
+          <SkipForward className={compact ? "size-4" : "size-5"} fill="currentColor" />
         </button>
       </div>
     </>

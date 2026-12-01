@@ -1,7 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import Balancer from "react-wrap-balancer";
 import { Eye, EyeSlash, Sparkle } from "@phosphor-icons/react";
 import { Segmented } from "@/components/ui/misc";
 import { Field, Select } from "@/components/ui/fields";
@@ -158,8 +157,8 @@ export function LoginPage() {
             </span>
           </div>
 
-          <h1 className="font-display text-[clamp(2.4rem,4.6vw,3.85rem)] font-extrabold leading-[0.98] tracking-[-0.03em] text-fg">
-            <Balancer>Turn daily study into a quest.</Balancer>
+          <h1 className="font-display text-balance text-[clamp(2.4rem,4.6vw,3.85rem)] font-extrabold leading-[0.98] tracking-[-0.03em] text-fg">
+            Turn daily study into a quest.
           </h1>
 
           <p className="max-w-md text-[15px] leading-relaxed text-muted">

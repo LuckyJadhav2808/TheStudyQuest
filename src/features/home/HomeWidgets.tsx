@@ -509,12 +509,13 @@ export function LoFiCard() {
         tracks={tracks}
         defaultTrack={activeIdx}
         autoPlay={false}
+        compact
         controlledPlaying={playing}
         accent="var(--primary)"
         glassEffect
         onPlayingChange={handlePlayingChange}
         onTrackChange={handleTrackChange}
-        className="h-full border-[1.5px] border-line"
+        className="h-full border-[1.5px] border-line !p-3.5"
       />
       <button
         type="button"
