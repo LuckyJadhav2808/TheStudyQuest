@@ -3,7 +3,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import NumberFlow from "@number-flow/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { ArrowUpRight, Cards, Check, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
+import { motion } from "motion/react";
+import { ArrowUpRight, ArrowsClockwise, Cards, Check, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
 import { differenceInCalendarDays, parseISO, subDays, format } from "date-fns";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -171,8 +172,11 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
     >
       <div className="flex h-full w-full flex-col items-center justify-around gap-3 sm:flex-row sm:justify-evenly py-1">
         {/* Left column inside hero: Ring + Start button directly under time */}
-        <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2.5 flex-1">
-          <div className="flex h-full min-h-0 max-h-[210px] w-full items-center justify-center">
+        <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 flex-1 w-full">
+          <div
+            style={{ containerType: "size" }}
+            className="flex h-full min-h-[120px] max-h-[210px] w-full items-center justify-center"
+          >
             <RadialTimer
               pct={t.pct}
               rem={t.rem}
@@ -534,12 +538,19 @@ export function LoFiCard() {
 export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
   const allNotes = useRows(notesRepo);
   const notes = useMemo(
-    () => [...(allNotes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3),
+    () => [...(allNotes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5),
     [allNotes]
   );
+  const [offset, setOffset] = useState(0);
   const cards = useRows(flashcardsRepo) ?? [];
   const now = useSyncExternalStore(emptySubscribe, getClientNow, () => 0);
   const dueCount = now > 0 ? cards.filter((c) => c.due <= now).length : 0;
+
+  const stacked = useMemo(() => {
+    if (notes.length <= 1) return notes;
+    const shift = offset % notes.length;
+    return [...notes.slice(shift), ...notes.slice(0, shift)];
+  }, [notes, offset]);
 
   return (
     <BentoCard
@@ -549,7 +560,7 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
           {dueCount > 0 && (
             <Link
               href="/notes"
-              className="chip !min-h-7 bg-primary text-on-primary text-[11px] font-extrabold inline-flex items-center gap-1"
+              className="chip !min-h-7 bg-primary text-on-primary text-[12px] font-extrabold inline-flex items-center gap-1"
               title="Due flashcards"
             >
               <Cards size={12} weight="duotone" /> <NumberFlow value={dueCount} /> due
@@ -558,19 +569,19 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
           {onPicker && (
             <button
               onClick={onPicker}
-              className="inline-flex items-center gap-1 rounded-full border border-dashed border-line/60 px-2.5 py-1 text-[11px] font-bold text-muted hover:border-ink hover:text-fg transition"
+              className="inline-flex items-center gap-1 rounded-full border border-dashed border-line/60 px-2.5 py-1 text-[12px] font-bold text-muted hover:border-ink hover:text-fg transition"
               aria-label="Add widget"
             >
               <Plus size={12} weight="bold" /> Add widget
             </button>
           )}
-          <Link href="/notes" className="btn btn-sm text-xs">All notes</Link>
+          <Link href="/notes" className="btn btn-sm text-[12px]">All notes</Link>
         </div>
       }
       className="h-full gap-1 overflow-hidden bg-[var(--domain-notes-tint)]"
     >
       {notes.length === 0 ? (
-          <div className="flex h-full items-center justify-between gap-3 border-t border-line/30 pt-3">
+        <div className="flex h-full items-center justify-between gap-3 border-t border-line/30 pt-3">
           <div className="min-w-0">
             <p className="font-display text-sm font-extrabold">No notes yet</p>
             <p className="text-[13px] text-muted truncate">Quick markdown and KaTeX notes.</p>
@@ -578,21 +589,41 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
           <Link href="/notes" className="btn btn-lime btn-sm shrink-0">Write one</Link>
         </div>
       ) : (
-        <div className="relative h-full min-h-0 w-full flex-1 pt-1">
-          {notes.map((n, i) => (
-            <Link
+        <div className="relative h-full min-h-[86px] w-full flex-1 pt-1">
+          {stacked.slice(0, 3).map((n, i) => (
+            <motion.div
               key={n.id}
-              href={`/notes?id=${n.id}`}
-              className="absolute top-1 w-[55%] rounded-[16px] border-[1.5px] border-line bg-soft/90 p-2.5 shadow-sm transition-transform duration-150 ease-out hover:z-10 hover:-translate-y-1 active:scale-[0.985]"
-              style={{
-                left: `${i * 22}%`,
-                transform: `rotate(${(i - 1) * 5}deg)`,
-                zIndex: i,
+              layout
+              initial={false}
+              animate={{
+                top: i * 8,
+                scale: 1 - i * 0.04,
+                opacity: 1 - i * 0.22,
               }}
+              transition={{ type: "spring", stiffness: 320, damping: 28 }}
+              style={{ zIndex: 3 - i }}
+              className="absolute inset-x-0 rounded-[16px] border border-line bg-surface p-2.5 shadow-sm"
             >
-              <p className="truncate text-xs font-bold">{n.title || "Untitled"}</p>
-              <p className="line-clamp-2 text-[11px] text-muted">{n.content.replace(/[#*>`-]/g, "").slice(0, 60)}</p>
-            </Link>
+              <div className="flex items-start justify-between gap-2">
+                <Link href={`/notes?id=${n.id}`} className="min-w-0 flex-1 group">
+                  <p className="truncate text-[13px] font-bold text-fg group-hover:underline">{n.title || "Untitled"}</p>
+                  <p className="line-clamp-1 text-[12px] text-muted">
+                    {n.content.replace(/[#*>`-]/g, "").trim() || "Empty note"}
+                  </p>
+                </Link>
+                {i === 0 && notes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setOffset((v) => v + 1)}
+                    aria-label="Next note in deck"
+                    title="Cycle note"
+                    className="grid size-7 shrink-0 place-items-center rounded-full bg-soft text-muted hover:text-fg transition-colors"
+                  >
+                    <ArrowsClockwise size={14} weight="bold" />
+                  </button>
+                )}
+              </div>
+            </motion.div>
           ))}
         </div>
       )}

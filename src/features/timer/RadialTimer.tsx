@@ -60,10 +60,22 @@ export function RadialTimer({
           cy="50"
           r={r}
           fill="none"
-          stroke="color-mix(in srgb, var(--ink) 12%, transparent)"
+          stroke="color-mix(in srgb, var(--ink) 14%, transparent)"
           strokeWidth={strokeW}
         />
-        {/* Progress arc: rounded-cap lime */}
+        {/* Subtle inner halo when running */}
+        {running && (
+          <circle
+            cx="50"
+            cy="50"
+            r={r}
+            fill="none"
+            stroke="var(--primary)"
+            strokeOpacity={0.22}
+            strokeWidth={strokeW + 4}
+          />
+        )}
+        {/* Progress arc: rounded-cap primary */}
         <circle
           cx="50"
           cy="50"
