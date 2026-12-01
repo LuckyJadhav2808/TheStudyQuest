@@ -4,12 +4,13 @@ import Link from "next/link";
 import NumberFlow from "@number-flow/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { motion } from "motion/react";
-import { ArrowUpRight, ArrowsClockwise, Cards, Check, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
+import { ArrowUpRight, ArrowsClockwise, Cards, Check, Eye, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
 import { differenceInCalendarDays, parseISO, subDays, format } from "date-fns";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CurvedCorner } from "@/components/shapes";
 import { BentoCard } from "@/components/shell/BentoCard";
+import { useUI } from "@/components/shell/ui-store";
 import { DeferredMount } from "@/components/ui/DeferredMount";
 import { HeroCard } from "@/components/ui/design-primitives";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -170,12 +171,12 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
       }
       className="h-full gap-2"
     >
-      <div className="flex h-full w-full flex-col items-center justify-around gap-3 sm:flex-row sm:justify-evenly py-1">
+      <div className="flex h-full w-full flex-col items-center justify-around gap-2 sm:flex-row sm:justify-evenly">
         {/* Left column inside hero: Ring + Start button directly under time */}
         <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 flex-1 w-full">
           <div
             style={{ containerType: "size" }}
-            className="flex h-full min-h-[120px] max-h-[210px] w-full items-center justify-center"
+            className="flex h-full min-h-[108px] max-h-[168px] w-full items-center justify-center"
           >
             <RadialTimer
               pct={t.pct}
@@ -185,34 +186,30 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
             />
           </div>
           <button
-            className="btn btn-lime px-7 py-2 text-sm sm:text-base font-bold shadow-sm transition-transform duration-150 ease-out hover:scale-105 active:scale-95 shrink-0"
+            className="btn btn-lime px-6 py-1.5 text-sm font-bold shadow-sm transition-transform duration-150 ease-out hover:scale-105 active:scale-95 shrink-0"
             onClick={t.running ? t.pause : t.start}
           >
-            {t.running ? <><Pause size={18} weight="fill" /> Pause</> : <><Play size={18} weight="fill" /> Start</>}
+            {t.running ? <><Pause size={16} weight="fill" /> Pause</> : <><Play size={16} weight="fill" /> Start</>}
           </button>
         </div>
 
-        {/* Right column inside hero: Presets + Chest + Exam */}
-        <div className="flex flex-col items-center sm:items-end justify-center gap-3 shrink-0">
-          <div className="inline-flex rounded-full border-[1.5px] border-border-strong bg-surface p-1 shadow-2xs">
-            <button className={`rounded-full px-3.5 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
-            <button className={`rounded-full px-3.5 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
-            <button className={`rounded-full px-3.5 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
+        {/* Right column inside hero: Presets + Chest + Exam + Goal */}
+        <div className="flex flex-col items-center sm:items-end justify-center gap-2 shrink-0 min-w-0 max-w-[230px]">
+          <div className="inline-flex rounded-full border border-border-strong bg-surface p-0.5 shadow-2xs">
+            <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
+            <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
+            <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
           </div>
 
           {!hidden.includes("chest") && <ChestTile />}
           {!hidden.includes("exam") && <ExamTile />}
-          <div className="w-full max-w-52 pt-1">
-            <div className="flex items-center justify-between text-[13px] font-bold mb-1.5">
-              <span className="text-muted">Today&apos;s goal</span>
-              <span className="num text-fg"><NumberFlow value={todayMin} />/{s.focusGoalMin}m</span>
+          <div className="w-full pt-0.5">
+            <div className="flex items-center justify-between gap-2 text-[12px] font-bold mb-1">
+              <span className="text-muted num"><NumberFlow value={todayMin} />/{s.focusGoalMin}m</span>
+              <span className="num text-muted">{xpLeft} XP to Lv {lp.level + 1}</span>
             </div>
             <ProgressBar pct={s.focusGoalMin > 0 ? Math.min(1, todayMin / s.focusGoalMin) : 0} className="!h-1.5" />
-            <p className="mt-1.5 text-[13px] font-medium text-muted num">
-              {xpLeft} XP to Lv {lp.level + 1}
-            </p>
           </div>
-          <Illustration name="desk" tone="focus" className="hidden xl:block w-24 h-14 opacity-80 mt-auto" />
         </div>
       </div>
     </HeroCard>
@@ -224,6 +221,7 @@ export function QuestsCard() {
   const habits = useRows(habitsRepo) ?? [];
   const logs = useLiveQuery(() => db.habitLogs.toArray(), [], []);
   const [tab, setTab] = useState<"active" | "daily">("active");
+  const [quickTitle, setQuickTitle] = useState("");
   const [listRef] = useAutoAnimate<HTMLDivElement>();
   const today = todayKey();
   const active = useMemo(
@@ -245,17 +243,55 @@ export function QuestsCard() {
       className="h-full gap-2"
     >
       <div className="flex h-full min-h-0 flex-1 flex-col gap-2">
-
+        {tab === "active" && (
+          <form
+            className="flex items-center gap-1.5 shrink-0"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const title = quickTitle.trim();
+              if (!title) return;
+              setQuickTitle("");
+              await tasksRepo.add({
+                title,
+                status: "todo",
+                priority: "medium",
+                tags: [],
+                subtasks: [],
+                order: active.length,
+              });
+            }}
+          >
+            <input
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+              placeholder="Quick quest… (Enter)"
+              aria-label="Quick add quest"
+              className="input !min-h-9 flex-1 text-base sm:text-[13px]"
+            />
+            <button
+              type="submit"
+              disabled={!quickTitle.trim()}
+              className="btn btn-sm btn-lime !min-h-9 shrink-0 disabled:opacity-50"
+              aria-label="Add quest"
+            >
+              <Plus size={14} weight="bold" />
+            </button>
+          </form>
+        )}
         <ScrollArea className="flex-1 min-h-0 pr-1">
           <div ref={listRef} className="flex flex-col gap-2 pb-1">
             {tab === "active" ? (
               active.length === 0 ? (
-                <Empty
-                  title="Board is clear"
-                  hint="Add a quest to start earning XP."
-                  mood="cheer"
-                  action={<Link className="btn btn-lime btn-sm" href="/tasks">Open quests</Link>}
-                />
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-soft/65 p-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <StrobiFace mood="cheer" size={32} />
+                    <div className="min-w-0">
+                      <p className="font-display text-sm font-extrabold">Board is clear</p>
+                      <p className="text-[13px] text-muted truncate">Type above or open Quests.</p>
+                    </div>
+                  </div>
+                  <Link className="btn btn-lime btn-sm shrink-0" href="/tasks">Open quests</Link>
+                </div>
               ) : (
                 active.map((t) => {
                   const doneSubs = t.subtasks.filter((s) => s.done).length;
@@ -611,16 +647,29 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
                     {n.content.replace(/[#*>`-]/g, "").trim() || "Empty note"}
                   </p>
                 </Link>
-                {i === 0 && notes.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => setOffset((v) => v + 1)}
-                    aria-label="Next note in deck"
-                    title="Cycle note"
-                    className="grid size-7 shrink-0 place-items-center rounded-full bg-soft text-muted hover:text-fg transition-colors"
-                  >
-                    <ArrowsClockwise size={14} weight="bold" />
-                  </button>
+                {i === 0 && (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => useUI.getState().set({ peek: { kind: "note", id: n.id } })}
+                      aria-label="Peek note"
+                      title="Peek note"
+                      className="grid size-7 place-items-center rounded-full bg-soft text-muted hover:text-fg transition-colors"
+                    >
+                      <Eye size={14} weight="bold" />
+                    </button>
+                    {notes.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setOffset((v) => v + 1)}
+                        aria-label="Next note in deck"
+                        title="Cycle note"
+                        className="grid size-7 place-items-center rounded-full bg-soft text-muted hover:text-fg transition-colors"
+                      >
+                        <ArrowsClockwise size={14} weight="bold" />
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             </motion.div>
