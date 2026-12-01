@@ -3,20 +3,16 @@ import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import NumberFlow from "@number-flow/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { motion } from "motion/react";
-import { ArrowUpRight, ArrowsClockwise, Cards, Check, Eye, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
+import { ArrowUpRight, Cards, Check, Eye, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
 import { differenceInCalendarDays, parseISO, subDays, format } from "date-fns";
-import { useMemo, useState, useSyncExternalStore } from "react";
-import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CurvedCorner } from "@/components/shapes";
 import { BentoCard } from "@/components/shell/BentoCard";
 import { useUI } from "@/components/shell/ui-store";
-import { DeferredMount } from "@/components/ui/DeferredMount";
 import { HeroCard } from "@/components/ui/design-primitives";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Empty, IconBadge, ProgressBar, Segmented } from "@/components/ui/misc";
-import { DateBadge, TickBarProgress } from "@/components/ui/StudyVisuals";
-import { Illustration } from "@/components/illustrations/Illustration";
+import { TickBarProgress } from "@/components/ui/StudyVisuals";
 import { NowPlaying } from "@/components/kokonutui/liquid-glass-card";
 import { StrobiFace } from "@/features/strobi/StrobiFace";
 import { db } from "@/core/db";
@@ -74,25 +70,20 @@ export function ExamTile() {
   return (
     <Link
       href="/exams"
-      className="flex items-center justify-between rounded-2xl border border-line bg-soft px-3 py-2 text-fg transition hover:bg-surface/15 shadow-xs shrink-0"
+      className="group inline-flex items-center gap-2 text-[13px] font-semibold text-muted hover:text-fg transition-colors min-w-0"
     >
-      <div className="flex items-center gap-2.5 min-w-0">
+      <span className="size-2 shrink-0 rounded-full" style={{ background: color }} />
+      <span className="truncate">
         {next ? (
-          <DateBadge date={next.e.date} />
+          <>
+            Next exam: <span className="font-bold text-fg">{next.e.title}</span> in{" "}
+            <span className="num font-black" style={{ color }}><NumberFlow value={next.d} />d</span>
+          </>
         ) : (
-          <Illustration name="calendar" tone="quests" className="w-7 h-6" />
+          "No exam scheduled · Add one"
         )}
-        <span className="min-w-0 text-[13px] font-bold truncate">
-          {next ? (
-            <>
-              <span className="num font-black" style={{ color }}><NumberFlow value={next.d} />d</span> to <span className="underline decoration-current/30">{next.e.title}</span>
-            </>
-          ) : (
-            "No exam scheduled. Add one"
-          )}
-        </span>
-      </div>
-      <ArrowUpRight size={14} className="text-muted shrink-0 ml-1" />
+      </span>
+      <ArrowUpRight size={13} className="shrink-0 opacity-60 group-hover:opacity-100" />
     </Link>
   );
 }
@@ -171,44 +162,47 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
       }
       className="h-full gap-2"
     >
-      <div className="flex h-full w-full flex-col items-center justify-around gap-2 sm:flex-row sm:justify-evenly">
-        {/* Left column inside hero: Ring + Start button directly under time */}
-        <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 flex-1 w-full">
-          <div
-            style={{ containerType: "size" }}
-            className="flex h-full min-h-[108px] max-h-[168px] w-full items-center justify-center"
-          >
-            <RadialTimer
-              pct={t.pct}
-              rem={t.rem}
-              running={t.running}
-              label={t.kind === "focus" ? "Focus" : t.kind === "short" ? "Break" : "Long break"}
-            />
+      <div className="flex h-full w-full flex-col justify-between gap-2">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-around gap-3 sm:flex-row sm:justify-evenly">
+          {/* Left: Radial dial + Start button */}
+          <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 flex-1 w-full">
+            <div
+              style={{ containerType: "size" }}
+              className="flex h-full min-h-[100px] max-h-[156px] w-full items-center justify-center"
+            >
+              <RadialTimer
+                pct={t.pct}
+                rem={t.rem}
+                running={t.running}
+                label={t.kind === "focus" ? "Focus" : t.kind === "short" ? "Break" : "Long break"}
+              />
+            </div>
+            <button
+              className="btn btn-lime px-6 py-1.5 text-sm font-bold shadow-sm transition-transform duration-150 ease-out hover:scale-105 active:scale-95 shrink-0"
+              onClick={t.running ? t.pause : t.start}
+            >
+              {t.running ? <><Pause size={16} weight="fill" /> Pause</> : <><Play size={16} weight="fill" /> Start</>}
+            </button>
           </div>
-          <button
-            className="btn btn-lime px-6 py-1.5 text-sm font-bold shadow-sm transition-transform duration-150 ease-out hover:scale-105 active:scale-95 shrink-0"
-            onClick={t.running ? t.pause : t.start}
-          >
-            {t.running ? <><Pause size={16} weight="fill" /> Pause</> : <><Play size={16} weight="fill" /> Start</>}
-          </button>
+
+          {/* Right: Clean duration switcher + Chest + Next exam link */}
+          <div className="flex flex-col items-center sm:items-end justify-center gap-2.5 shrink-0 min-w-0 max-w-[230px]">
+            <div className="inline-flex rounded-full border border-border-strong/50 bg-surface/85 p-0.5 shadow-2xs">
+              <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
+              <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
+              <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
+            </div>
+            {!hidden.includes("chest") && <ChestTile />}
+            {!hidden.includes("exam") && <ExamTile />}
+          </div>
         </div>
 
-        {/* Right column inside hero: Presets + Chest + Exam + Goal */}
-        <div className="flex flex-col items-center sm:items-end justify-center gap-2 shrink-0 min-w-0 max-w-[230px]">
-          <div className="inline-flex rounded-full border border-border-strong bg-surface p-0.5 shadow-2xs">
-            <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
-            <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
-            <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
-          </div>
-
-          {!hidden.includes("chest") && <ChestTile />}
-          {!hidden.includes("exam") && <ExamTile />}
-          <div className="w-full pt-0.5">
-            <div className="flex items-center justify-between gap-2 text-[12px] font-bold mb-1">
-              <span className="text-muted num"><NumberFlow value={todayMin} />/{s.focusGoalMin}m</span>
-              <span className="num text-muted">{xpLeft} XP to Lv {lp.level + 1}</span>
-            </div>
-            <ProgressBar pct={s.focusGoalMin > 0 ? Math.min(1, todayMin / s.focusGoalMin) : 0} className="!h-1.5" />
+        {/* Bottom: Full-width daily focus track (mirrors NowPlaying bottom seek bar) */}
+        <div className="shrink-0 pt-1 border-t border-line/20">
+          <ProgressBar pct={s.focusGoalMin > 0 ? Math.min(1, todayMin / s.focusGoalMin) : 0} className="!h-1.5" />
+          <div className="mt-1 flex items-center justify-between text-[12px] font-medium text-muted tabular-nums">
+            <span><NumberFlow value={todayMin} />m / {s.focusGoalMin}m goal</span>
+            <span>{xpLeft} XP to Lv {lp.level + 1}</span>
           </div>
         </div>
       </div>
@@ -222,6 +216,7 @@ export function QuestsCard() {
   const logs = useLiveQuery(() => db.habitLogs.toArray(), [], []);
   const [tab, setTab] = useState<"active" | "daily">("active");
   const [quickTitle, setQuickTitle] = useState("");
+  const quickInputRef = useRef<HTMLInputElement>(null);
   const [listRef] = useAutoAnimate<HTMLDivElement>();
   const today = todayKey();
   const active = useMemo(
@@ -245,7 +240,7 @@ export function QuestsCard() {
       <div className="flex h-full min-h-0 flex-1 flex-col gap-2">
         {tab === "active" && (
           <form
-            className="flex items-center gap-1.5 shrink-0"
+            className="flex items-center gap-2 border-b border-line/30 pb-1.5 shrink-0"
             onSubmit={async (e) => {
               e.preventDefault();
               const title = quickTitle.trim();
@@ -261,36 +256,41 @@ export function QuestsCard() {
               });
             }}
           >
+            <Plus size={14} weight="bold" className="text-muted shrink-0" />
             <input
+              ref={quickInputRef}
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
-              placeholder="Quick quest… (Enter)"
+              placeholder="Add a quick quest… (Press Enter)"
               aria-label="Quick add quest"
-              className="input !min-h-9 flex-1 text-base sm:text-[13px]"
+              className="min-w-0 flex-1 bg-transparent py-1 text-base sm:text-[13px] text-fg placeholder:text-muted focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={!quickTitle.trim()}
-              className="btn btn-sm btn-lime !min-h-9 shrink-0 disabled:opacity-50"
-              aria-label="Add quest"
-            >
-              <Plus size={14} weight="bold" />
-            </button>
+            {quickTitle.trim() && (
+              <button type="submit" className="chip !min-h-7 bg-primary text-on-primary text-[12px] font-bold">
+                Add
+              </button>
+            )}
           </form>
         )}
         <ScrollArea className="flex-1 min-h-0 pr-1">
-          <div ref={listRef} className="flex flex-col gap-2 pb-1">
+          <div ref={listRef} className="flex flex-col divide-y divide-line/20 pb-1">
             {tab === "active" ? (
               active.length === 0 ? (
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-soft/65 p-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center justify-between gap-3 py-4">
+                  <div className="flex items-center gap-3 min-w-0">
                     <StrobiFace mood="cheer" size={32} />
                     <div className="min-w-0">
                       <p className="font-display text-sm font-extrabold">Board is clear</p>
-                      <p className="text-[13px] text-muted truncate">Type above or open Quests.</p>
+                      <p className="text-[13px] text-muted truncate">Capture a quick quest above or open Quests.</p>
                     </div>
                   </div>
-                  <Link className="btn btn-lime btn-sm shrink-0" href="/tasks">Open quests</Link>
+                  <button
+                    type="button"
+                    onClick={() => quickInputRef.current?.focus()}
+                    className="btn btn-lime btn-sm shrink-0"
+                  >
+                    Add one
+                  </button>
                 </div>
               ) : (
                 active.map((t) => {
@@ -315,23 +315,23 @@ export function QuestsCard() {
                             });
                           });
                       }}
-                      className="flex flex-col gap-2 rounded-[22px] border border-border-strong/40 p-3.5 text-left text-on-primary transition-transform duration-150 ease-out hover:-translate-y-0.5 active:scale-[0.98]"
-                      style={{ background: CARD_FILL[t.priority] ?? "var(--domain-quests-fill)" }}
+                      className="group flex items-center gap-3 py-2.5 px-1 text-left transition-colors hover:bg-soft/40 rounded-xl"
                       aria-label={`Complete ${t.title}`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-extrabold leading-snug">{t.title}</p>
-                          <p className="mt-0.5 truncate text-[13px] font-semibold opacity-75">
-                            {t.status === "doing" ? "In progress" : t.priority.charAt(0).toUpperCase() + t.priority.slice(1)}
-                            {t.due ? ` · ${format(parseISO(t.due), "d MMM")}` : ` · ${Math.round(pct * 100)}%`}
-                          </p>
-                        </div>
-                        <span className="grid size-7 shrink-0 place-items-center rounded-full border border-black/25 bg-white/35">
-                          <Check size={13} weight="bold" />
-                        </span>
+                      <span className="grid size-6 shrink-0 place-items-center rounded-full border border-line/60 bg-surface group-hover:border-primary group-hover:bg-primary/15 transition-colors">
+                        <Check size={12} weight="bold" className="opacity-0 group-hover:opacity-100 text-primary-text transition-opacity" />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[13px] font-bold text-fg leading-snug">{t.title}</p>
+                        <p className="truncate text-[12px] text-muted">
+                          {t.status === "doing" ? "In progress" : t.priority.charAt(0).toUpperCase() + t.priority.slice(1)}
+                          {t.due ? ` · ${format(parseISO(t.due), "d MMM")}` : ` · ${Math.round(pct * 100)}%`}
+                        </p>
                       </div>
-                      <ProgressBar pct={pct} variant="hatched" color="var(--on-primary)" className="!h-2 !border-black/20 !bg-black/15" />
+                      <span
+                        className="size-2 shrink-0 rounded-full"
+                        style={{ background: CARD_FILL[t.priority] ?? "var(--domain-quests-fill)" }}
+                      />
                     </button>
                   );
                 })
@@ -392,93 +392,44 @@ export function VelocityCard() {
 
   const total = raw.reduce((a, d) => a + d.min, 0);
   const allEmpty = total === 0;
-  const data = raw.map((d, i) => ({
-    ...d,
-    displayMin: allEmpty ? GHOST_BARS[i] : d.min > 0 ? d.min : Math.max(4, Math.round(s.focusGoalMin * 0.04)),
-  }));
-  const maxDomain = Math.max(s.focusGoalMin, ...data.map((d) => d.displayMin));
-
+  const maxMin = Math.max(s.focusGoalMin, ...raw.map((d) => d.min), 1);
   const todayMin = raw[6]?.min ?? 0;
-  const yesterdayMin = raw[5]?.min ?? 0;
-  const deltaMin = todayMin - yesterdayMin;
   const chartSummary = `7-day focus: ${raw.map((d) => `${d.day} ${d.min}m`).join(", ")}. Total ${(total / 60).toFixed(1)} hours.`;
 
   return (
     <BentoCard
       title="Study velocity"
-      subtitle={allEmpty ? "Your week starts here" : `Goal ${s.focusGoalMin}m / day`}
+      subtitle={allEmpty ? "7-day focus pulse" : `Goal ${s.focusGoalMin}m / day`}
       action={
         <div className="flex items-center gap-2">
-          {!allEmpty && (
-            <span className="hidden sm:inline-flex rounded-full bg-soft px-2.5 py-0.5 text-[13px] font-bold num text-fg">
-              {deltaMin >= 0 ? `+${deltaMin}m` : `${deltaMin}m`} vs yest
-            </span>
-          )}
-          <TickBarProgress pct={s.focusGoalMin > 0 ? todayMin / s.focusGoalMin : 0} ticks={10} className="w-20" />
+          <TickBarProgress pct={s.focusGoalMin > 0 ? todayMin / s.focusGoalMin : 0} ticks={8} className="w-16" />
           <span className="font-display num text-base sm:text-lg font-bold text-[var(--domain-stats-fill)]">{(total / 60).toFixed(1)}h</span>
         </div>
       }
-      className="h-full gap-0.5 surface-inverse relative"
+      className="h-full gap-2 surface-inverse"
     >
-      {allEmpty && (
-        <div className="pointer-events-none absolute inset-x-4 bottom-8 z-10 flex items-center justify-between" aria-hidden>
-          <span className="rounded-full bg-surface/85 px-2.5 py-0.5 text-xs font-semibold text-fg shadow-2xs">
-            Your week starts here
-          </span>
-          <StrobiFace mood="idle" size={28} />
-        </div>
-      )}
-      <div role="img" aria-label={chartSummary} className="h-full min-h-0 w-full flex-1 pt-0.5">
-        <DeferredMount className="h-full min-h-0 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={data} margin={{ top: 4, right: 4, left: 4, bottom: 4 }}>
-              <defs>
-                <pattern id="sq-vel-hatch" width="6" height="6" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
-                  <rect width="6" height="6" fill="var(--primary)" />
-                  <line x1="0" y1="0" x2="0" y2="6" stroke="var(--on-primary)" strokeWidth="2.5" strokeOpacity="0.35" />
-                </pattern>
-              </defs>
-              <YAxis hide domain={[0, maxDomain]} />
-              <XAxis
-                dataKey="day"
-                tickLine={false}
-                axisLine={false}
-                height={18}
-                dy={2}
-                tick={{ fontSize: 11, fill: "var(--muted)", fontWeight: 700 }}
-              />
-            <Tooltip
-              cursor={false}
-              formatter={(_v, _n, item) => [`${(item?.payload as { min: number })?.min ?? 0} min`, "Focus"]}
-              contentStyle={{
-                borderRadius: 12,
-                border: "1.5px solid var(--border-strong)",
-                background: "var(--surface)",
-                color: "var(--fg)",
-                fontSize: 12,
-                padding: "4px 8px"
-              }}
-            />
-            <ReferenceLine y={s.focusGoalMin} stroke="var(--domain-stats-fill)" strokeDasharray="3 3" />
-            <Bar dataKey="displayMin" radius={[6, 6, 6, 6]}>
-              {data.map((entry, idx) => (
-                <Cell
-                  key={idx}
-                  fill={
-                    allEmpty
-                      ? "color-mix(in srgb, var(--fg) 14%, transparent)"
-                      : entry.isToday
-                      ? "url(#sq-vel-hatch)"
-                      : "color-mix(in srgb, var(--fg) 22%, transparent)"
-                  }
-                  stroke={!allEmpty && entry.isToday ? "var(--primary)" : "transparent"}
-                  strokeWidth={!allEmpty && entry.isToday ? 1.2 : 0}
+      <div role="img" aria-label={chartSummary} className="grid flex-1 min-h-0 grid-cols-7 items-end gap-2 pt-1">
+        {raw.map((d, i) => {
+          const pct = allEmpty ? GHOST_BARS[i] : Math.max(10, Math.min(100, Math.round((d.min / maxMin) * 100)));
+          const barColor = allEmpty
+            ? "color-mix(in srgb, var(--on-inverse) 16%, transparent)"
+            : d.isToday
+              ? "var(--primary)"
+              : d.min > 0
+                ? "var(--domain-stats-fill)"
+                : "color-mix(in srgb, var(--on-inverse) 14%, transparent)";
+          return (
+            <div key={d.day} title={`${d.day}: ${d.min} min`} className="flex h-full flex-col items-center justify-end gap-1.5">
+              <div className="relative flex w-full flex-1 items-end overflow-hidden rounded-full bg-white/8 p-0.5">
+                <div
+                  className="w-full rounded-full transition-all duration-300"
+                  style={{ height: `${pct}%`, background: barColor }}
                 />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </DeferredMount>
+              </div>
+              <span className={`text-[11px] font-bold ${d.isToday ? "text-on-inverse" : "text-on-inverse/60"}`}>{d.day}</span>
+            </div>
+          );
+        })}
       </div>
     </BentoCard>
   );
@@ -574,19 +525,12 @@ export function LoFiCard() {
 export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
   const allNotes = useRows(notesRepo);
   const notes = useMemo(
-    () => [...(allNotes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 5),
+    () => [...(allNotes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8),
     [allNotes]
   );
-  const [offset, setOffset] = useState(0);
   const cards = useRows(flashcardsRepo) ?? [];
   const now = useSyncExternalStore(emptySubscribe, getClientNow, () => 0);
   const dueCount = now > 0 ? cards.filter((c) => c.due <= now).length : 0;
-
-  const stacked = useMemo(() => {
-    if (notes.length <= 1) return notes;
-    const shift = offset % notes.length;
-    return [...notes.slice(shift), ...notes.slice(0, shift)];
-  }, [notes, offset]);
 
   return (
     <BentoCard
@@ -614,7 +558,7 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
           <Link href="/notes" className="btn btn-sm text-[12px]">All notes</Link>
         </div>
       }
-      className="h-full gap-1 overflow-hidden bg-[var(--domain-notes-tint)]"
+      className="h-full gap-1.5 overflow-hidden bg-[var(--domain-notes-tint)]"
     >
       {notes.length === 0 ? (
         <div className="flex h-full items-center justify-between gap-3 border-t border-line/30 pt-3">
@@ -625,54 +569,40 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
           <Link href="/notes" className="btn btn-lime btn-sm shrink-0">Write one</Link>
         </div>
       ) : (
-        <div className="relative h-full min-h-[86px] w-full flex-1 pt-1">
-          {stacked.slice(0, 3).map((n, i) => (
-            <motion.div
+        <div
+          className="flex flex-1 min-h-0 items-stretch gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1"
+          aria-label="Recent notes carousel"
+        >
+          {notes.map((n) => (
+            <div
               key={n.id}
-              layout
-              initial={false}
-              animate={{
-                top: i * 8,
-                scale: 1 - i * 0.04,
-                opacity: 1 - i * 0.22,
-              }}
-              transition={{ type: "spring", stiffness: 320, damping: 28 }}
-              style={{ zIndex: 3 - i }}
-              className="absolute inset-x-0 rounded-[16px] border border-line bg-surface p-2.5 shadow-sm"
+              className="flex min-w-[195px] max-w-[220px] shrink-0 snap-start flex-col justify-between rounded-[18px] border border-line bg-surface p-3 shadow-2xs transition-colors hover:border-border-strong"
             >
-              <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-1.5">
                 <Link href={`/notes?id=${n.id}`} className="min-w-0 flex-1 group">
                   <p className="truncate text-[13px] font-bold text-fg group-hover:underline">{n.title || "Untitled"}</p>
-                  <p className="line-clamp-1 text-[12px] text-muted">
-                    {n.content.replace(/[#*>`-]/g, "").trim() || "Empty note"}
-                  </p>
                 </Link>
-                {i === 0 && (
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => useUI.getState().set({ peek: { kind: "note", id: n.id } })}
-                      aria-label="Peek note"
-                      title="Peek note"
-                      className="grid size-7 place-items-center rounded-full bg-soft text-muted hover:text-fg transition-colors"
-                    >
-                      <Eye size={14} weight="bold" />
-                    </button>
-                    {notes.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => setOffset((v) => v + 1)}
-                        aria-label="Next note in deck"
-                        title="Cycle note"
-                        className="grid size-7 place-items-center rounded-full bg-soft text-muted hover:text-fg transition-colors"
-                      >
-                        <ArrowsClockwise size={14} weight="bold" />
-                      </button>
-                    )}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={() => useUI.getState().set({ peek: { kind: "note", id: n.id } })}
+                  aria-label={`Peek ${n.title || "note"}`}
+                  title="Peek note"
+                  className="grid size-6 shrink-0 place-items-center rounded-full bg-soft text-muted hover:text-fg transition-colors"
+                >
+                  <Eye size={13} weight="bold" />
+                </button>
               </div>
-            </motion.div>
+              <Link href={`/notes?id=${n.id}`} className="mt-1 flex-1 min-h-0">
+                <p className="line-clamp-2 text-[12px] leading-relaxed text-muted">
+                  {n.content.replace(/[#*>`-]/g, "").trim() || "Empty note"}
+                </p>
+              </Link>
+              {n.tags[0] && (
+                <span className="mt-1.5 self-start rounded-full bg-soft px-2 py-0.5 text-[11px] font-semibold text-muted">
+                  #{n.tags[0]}
+                </span>
+              )}
+            </div>
           ))}
         </div>
       )}

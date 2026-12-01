@@ -73,7 +73,7 @@ export function PeekDrawer() {
                   >
                     <PushPin size={15} /> Pin side-by-side
                   </button>
-                  <Link href="/notes" onClick={close} className="btn btn-sm btn-lime !min-h-[44px] sm:!min-h-8">
+                  <Link href={`/notes?id=${note.id}`} onClick={close} className="btn btn-sm btn-lime !min-h-[44px] sm:!min-h-8">
                     <ArrowSquareOut size={15} /> Open in Notes
                   </Link>
                 </div>
