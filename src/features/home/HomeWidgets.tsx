@@ -5,7 +5,7 @@ import NumberFlow from "@number-flow/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { ArrowUpRight, Cards, Check, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
 import { differenceInCalendarDays, parseISO, subDays, format } from "date-fns";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Bar, BarChart, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CurvedCorner } from "@/components/shapes";
 import { BentoCard } from "@/components/shell/BentoCard";
@@ -15,7 +15,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Empty, IconBadge, ProgressBar, Segmented } from "@/components/ui/misc";
 import { DateBadge, TickBarProgress } from "@/components/ui/StudyVisuals";
 import { Illustration } from "@/components/illustrations/Illustration";
-import { GenerativeCover } from "@/components/illustrations/GenerativeCover";
+import { NowPlaying } from "@/components/kokonutui/liquid-glass-card";
 import { StrobiFace } from "@/features/strobi/StrobiFace";
 import { db } from "@/core/db";
 import { emit } from "@/core/events";
@@ -29,7 +29,7 @@ import { useTimer } from "@/features/timer/useTimer";
 import { HABIT_ICONS } from "@/features/habits/HabitsPage";
 import { toggleHabit } from "@/features/habits/habitActions";
 import { CHANNELS, useAmbient } from "@/lib/ambient";
-import { useYtMusic, ytThumb } from "@/lib/ytMusic";
+import { useYtMusic } from "@/lib/ytMusic";
 import { todayKey } from "@/lib/utils";
 
 const emptySubscribe = () => () => {};
@@ -444,92 +444,89 @@ export function VelocityCard() {
   );
 }
 
-const EQ_HEIGHTS = [42, 78, 56, 92, 64, 85, 48, 72];
+function parseDurationSec(raw: string | number | undefined): number {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string") {
+    const parts = raw.split(":").map(Number);
+    if (parts.every(Number.isFinite)) {
+      return parts.reduce((acc, v) => acc * 60 + v, 0) || 210;
+    }
+  }
+  return 210;
+}
 
 export function LoFiCard() {
   const { vols, preset, stopAll } = useAmbient();
   const yt = useYtMusic();
-  const [tabVisible, setTabVisible] = useState(true);
 
-  useEffect(() => {
-    const sync = () => setTabVisible(!document.hidden);
-    sync();
-    document.addEventListener("visibilitychange", sync);
-    return () => document.removeEventListener("visibilitychange", sync);
-  }, []);
+  const ambientPlaying = CHANNELS.some((c) => vols[c.id] > 0);
+  const playing = ambientPlaying || yt.playing;
+  const activeIdx = Math.max(0, yt.tracks.findIndex((t) => t.id === yt.activeId));
 
-  const playing = CHANNELS.some((c) => vols[c.id] > 0) || yt.playing;
-  const animateVisual = playing && tabVisible;
-  const activeTrack = yt.tracks.find((t) => t.id === yt.activeId) ?? yt.tracks[0];
+  const tracks = useMemo(
+    () =>
+      yt.tracks.length > 0
+        ? yt.tracks.map((t, i) => ({
+            title: t.title,
+            artist: t.artist || "StudyQuest Radio",
+            duration: parseDurationSec(t.duration),
+            artwork: i % 3,
+          }))
+        : [
+            { title: "Rain & Cafe", artist: "Ambient Mix", duration: 240, artwork: 0 },
+            { title: "Forest Focus", artist: "Ambient Mix", duration: 240, artwork: 1 },
+            { title: "Ocean Waves", artist: "Ambient Mix", duration: 240, artwork: 2 },
+          ],
+    [yt.tracks]
+  );
+
+  const handlePlayingChange = (next: boolean) => {
+    if (next) {
+      if (yt.tracks.length > 0 && !yt.playing) yt.toggle();
+      else if (!ambientPlaying) preset({ rain: 0.5, cafe: 0.3 });
+    } else {
+      if (yt.playing) yt.pause();
+      if (ambientPlaying) stopAll();
+    }
+  };
+
+  const handleTrackChange = (idx: number) => {
+    const t = yt.tracks[idx];
+    if (t) {
+      yt.play(t.id);
+    } else if (idx === 0) {
+      preset({ rain: 0.5, cafe: 0.3 });
+    } else if (idx === 1) {
+      preset({ forest: 0.6, wind: 0.25 });
+    } else {
+      preset({ ocean: 0.6 });
+    }
+  };
 
   return (
-    <BentoCard
-      title="Lo-Fi"
-      subtitle={yt.playing && activeTrack ? `YT · ${activeTrack.title}` : "Rain & Cafe · YT Music"}
-      action={
-        <button
-          className={`chip !min-h-[44px] sm:!min-h-7 !px-3 text-[13px] sm:text-xs ${yt.playing ? "bg-teal text-ink font-bold" : ""}`}
-          aria-pressed={yt.playing}
-          disabled={!activeTrack}
-          onClick={yt.toggle}
-        >
-          <Headphones size={13} weight="bold" />
-          YT{yt.playing ? " on" : ""}
-        </button>
-      }
-      className="h-full gap-2"
-    >
-      <div className="flex h-full w-full flex-col justify-between gap-2 pt-1">
-        <div className="flex items-center gap-3">
-          {yt.playing && ytThumb(activeTrack) ? (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src={ytThumb(activeTrack)!}
-              alt={activeTrack?.title ?? "Song cover"}
-              className="size-10 shrink-0 rounded-xl border border-border-strong/50 object-cover"
-            />
-          ) : (
-            <GenerativeCover seed={animateVisual ? "lofi-live" : "lofi-idle"} tone="tools" playing={animateVisual} className="size-10" />
-          )}
-          <button
-            className="btn btn-lime btn-icon size-11 sm:size-10 shrink-0"
-            aria-label={playing ? "Pause lo-fi" : "Play lo-fi"}
-            onClick={() => {
-              if (yt.playing) yt.pause();
-              else if (CHANNELS.some((c) => vols[c.id] > 0)) stopAll();
-              else preset({ rain: 0.5, cafe: 0.3 });
-            }}
-          >
-            {playing ? <Pause weight="fill" size={18} /> : <Play weight="fill" size={18} />}
-          </button>
-
-          {/* Equaliser bars (GPU scaleY transform, pauses when tab hidden or reduced-motion) */}
-          <div className="flex h-9 flex-1 items-end gap-1.5 rounded-2xl bg-soft/70 px-3 py-1.5" aria-hidden>
-            {EQ_HEIGHTS.map((h, i) => (
-              <span
-                key={i}
-                className={`h-full flex-1 origin-bottom rounded-full transition-transform duration-300 ease-out motion-reduce:animate-none ${
-                  animateVisual ? "bg-lime border border-ink/50 animate-pulse" : "bg-fg/15"
-                }`}
-                style={{
-                  transform: `scaleY(${playing ? h / 100 : (h * 0.45) / 100})`,
-                  animationDelay: `${i * 110}ms`,
-                }}
-              />
-            ))}
-          </div>
-        </div>
-
-        {/* Progress track */}
-        <div className="flex items-center gap-2 text-[10px] font-mono text-muted">
-          <span>{playing ? "LIVE" : "IDLE"}</span>
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-soft">
-            <div className={`h-full rounded-full transition-all duration-500 ${playing ? "w-2/3 bg-teal" : "w-1/4 bg-fg/20"}`} />
-          </div>
-          <span>∞</span>
-        </div>
-      </div>
-    </BentoCard>
+    <div className="relative h-full">
+      <NowPlaying
+        tracks={tracks}
+        defaultTrack={activeIdx}
+        autoPlay={false}
+        controlledPlaying={playing}
+        accent="var(--primary)"
+        glassEffect
+        onPlayingChange={handlePlayingChange}
+        onTrackChange={handleTrackChange}
+        className="h-full border-[1.5px] border-line"
+      />
+      <button
+        type="button"
+        className={`chip absolute right-3 top-3 z-20 !min-h-[34px] !px-2.5 text-[12px] ${yt.playing ? "bg-primary text-on-primary font-bold" : ""}`}
+        aria-pressed={yt.playing}
+        disabled={yt.tracks.length === 0}
+        onClick={yt.toggle}
+      >
+        <Headphones size={13} weight="bold" />
+        YT{yt.playing ? " on" : ""}
+      </button>
+    </div>
   );
 }
 
