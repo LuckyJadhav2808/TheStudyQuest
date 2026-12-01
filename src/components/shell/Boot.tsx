@@ -164,6 +164,8 @@ export function Boot() {
     <Toaster
       position={mobile ? "top-center" : "top-left"}
       visibleToasts={2}
+      expand
+      gap={10}
       offset={mobile ? 12 : { top: 22, left: 96 }}
       mobileOffset={{ top: 12 }}
     />

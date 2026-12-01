@@ -471,7 +471,7 @@ export function NoteEditor({
         "You are a concise editor."
       );
       if (res.trim()) {
-        editor.chain().focus().insertContentAt({ from, to }, res.trim()).run();
+        editor.chain().focus().insertContentAt({ from, to }, res.trim(), { contentType: "markdown" }).run();
         setBubble(null);
         strobiSay("Selection rewritten", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
       }
@@ -482,7 +482,7 @@ export function NoteEditor({
             ? await summarizeWithLocalAi(bubble.text)
             : bubble.text.replace(/\s+/g, " ").trim().replace(/^[a-z]/, (ch) => ch.toUpperCase());
         if (polished.trim()) {
-          editor.chain().focus().insertContentAt({ from, to }, polished.trim()).run();
+          editor.chain().focus().insertContentAt({ from, to }, polished.trim(), { contentType: "markdown" }).run();
           setBubble(null);
           strobiSay("Selection polished (Local AI)", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
         }
@@ -515,7 +515,7 @@ export function NoteEditor({
           strobiSay("No math expression detected in selection.", "error");
           return;
         }
-        editor.chain().focus().insertContentAt(to, `\n\n${solved}\n`).run();
+        editor.chain().focus().insertContentAt(to, `\n\n${solved}\n`, { contentType: "markdown" }).run();
         setBubble(null);
         strobiSay("Math solved inline", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
         return;
@@ -523,7 +523,7 @@ export function NoteEditor({
       if (kind === "summarize") {
         const out = selected.length >= 60 ? await summarizeWithLocalAi(selected) : await askAI(`Summarize concisely:\n\n${selected}`);
         if (out.trim()) {
-          editor.chain().focus().insertContentAt(to, `\n\n> **Summary:** ${out.trim()}\n`).run();
+          editor.chain().focus().insertContentAt(to, `\n\n> **Summary:** ${out.trim()}\n`, { contentType: "markdown" }).run();
           setBubble(null);
           strobiSay("Summary inserted below selection", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
         }
@@ -531,7 +531,7 @@ export function NoteEditor({
       }
       const explained = await askAI(`Explain this simply in plain language:\n\n${selected}`, "Explain clearly in simple language.");
       if (explained.trim()) {
-        editor.chain().focus().insertContentAt(to, `\n\n> **Simple explanation:** ${explained.trim()}\n`).run();
+        editor.chain().focus().insertContentAt(to, `\n\n> **Simple explanation:** ${explained.trim()}\n`, { contentType: "markdown" }).run();
         setBubble(null);
         strobiSay("Explanation inserted below selection", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
       }

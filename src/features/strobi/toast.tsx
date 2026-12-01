@@ -101,9 +101,18 @@ function showManagedToast(
     if (removed) toast.dismiss(removed.id);
   }
 
+  const removeFromQueue = (tid: string | number) => {
+    const idx = activeQueue.findIndex((t) => t.id === tid);
+    if (idx !== -1) activeQueue.splice(idx, 1);
+  };
+
   const id = toast.custom(
     (tid) => <View id={tid} message={message} variant={variant} mood={mood} action={opts.action} duration={duration} timed={timed} />,
-    { duration }
+    {
+      duration,
+      onDismiss: (t) => removeFromQueue(t.id),
+      onAutoClose: (t) => removeFromQueue(t.id),
+    }
   );
   activeQueue.push({ id, variant, at: now });
 }
