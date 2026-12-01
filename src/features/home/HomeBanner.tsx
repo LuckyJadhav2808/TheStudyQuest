@@ -183,39 +183,39 @@ export function HomeBanner({ subtitle }: { subtitle: string }) {
         />
       </svg>
 
-      {/* 2. True 1:1 aspect celestial body (never stretched) + stars */}
+      {/* 2. True 1:1 aspect celestial body (never stretched), positioned in open sky clearing */}
       <svg
         aria-hidden
         viewBox="0 0 240 120"
-        preserveAspectRatio="xMaxYMid meet"
-        className="pointer-events-none absolute inset-y-0 right-0 h-full w-auto"
+        preserveAspectRatio="xMidYMid meet"
+        className="pointer-events-none absolute inset-y-0 right-[370px] hidden h-full w-auto lg:block"
       >
-        <circle cx="185" cy="36" r="58" fill={sky.glowColor} opacity="0.42" />
-        <circle cx="185" cy="36" r="34" fill={sky.glowColor} opacity="0.68" />
+        <circle cx="120" cy="40" r="56" fill={sky.glowColor} opacity="0.42" />
+        <circle cx="120" cy="40" r="32" fill={sky.glowColor} opacity="0.68" />
         {sky.celestial === "moon" ? (
           <g opacity={isDark ? 0.92 : 0.78}>
-            <circle cx="185" cy="36" r="15" fill="#e2e8f0" />
-            <circle cx="179" cy="31" r="3.2" fill="#94a3b8" />
-            <circle cx="190" cy="41" r="2.4" fill="#94a3b8" />
-            <circle cx="188" cy="29" r="1.6" fill="#cbd5e1" />
+            <circle cx="120" cy="40" r="15" fill="#e2e8f0" />
+            <circle cx="114" cy="35" r="3.2" fill="#94a3b8" />
+            <circle cx="125" cy="45" r="2.4" fill="#94a3b8" />
+            <circle cx="123" cy="33" r="1.6" fill="#cbd5e1" />
           </g>
         ) : (
           <circle
-            cx="185"
-            cy={sky.celestial === "sunset" ? 64 : 36}
+            cx="120"
+            cy={sky.celestial === "sunset" ? 64 : 40}
             r="15"
             fill={sky.celestial === "sunset" ? "#fb923c" : "#facc15"}
-            opacity={isDark ? 0.8 : 0.92}
+            opacity={isDark ? 0.85 : 0.95}
           />
         )}
         {sky.showStars && (
           <g fill={isDark ? "#e0f2fe" : "#6366f1"} opacity={isDark ? 0.85 : 0.45}>
             <circle cx="24" cy="24" r="1.4" />
-            <circle cx="72" cy="18" r="1.1" />
-            <circle cx="118" cy="28" r="1.5" />
-            <circle cx="148" cy="16" r="1.1" />
-            <path d="M96,22 L98,27 L103,29 L98,31 L96,36 L94,31 L89,29 L94,27 Z" />
-            <path d="M142,46 L143.5,50 L147.5,51.5 L143.5,53 L142,57 L140.5,53 L136.5,51.5 L140.5,50 Z" />
+            <circle cx="58" cy="18" r="1.1" />
+            <circle cx="182" cy="28" r="1.5" />
+            <circle cx="212" cy="16" r="1.1" />
+            <path d="M44,32 L46,37 L51,39 L46,41 L44,46 L42,41 L37,39 L42,37 Z" />
+            <path d="M196,46 L197.5,50 L201.5,51.5 L197.5,53 L196,57 L194.5,53 L190.5,51.5 L194.5,50 Z" />
           </g>
         )}
       </svg>

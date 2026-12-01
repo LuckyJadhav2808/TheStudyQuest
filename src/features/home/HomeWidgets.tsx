@@ -198,7 +198,7 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
         </div>
 
         {/* Bottom: Full-width daily focus track (mirrors NowPlaying bottom seek bar) */}
-        <div className="shrink-0 pt-1 border-t border-line/20">
+        <div className="shrink-0 mt-1 pt-2 border-t border-line/20">
           <ProgressBar pct={s.focusGoalMin > 0 ? Math.min(1, todayMin / s.focusGoalMin) : 0} className="!h-1.5" />
           <div className="mt-1 flex items-center justify-between text-[12px] font-medium text-muted tabular-nums">
             <span><NumberFlow value={todayMin} />m / {s.focusGoalMin}m goal</span>
@@ -406,27 +406,27 @@ export function VelocityCard() {
           <span className="font-display num text-base sm:text-lg font-bold text-[var(--domain-stats-fill)]">{(total / 60).toFixed(1)}h</span>
         </div>
       }
-      className="h-full gap-2 surface-inverse"
+      className="h-full gap-2"
     >
       <div role="img" aria-label={chartSummary} className="grid flex-1 min-h-0 grid-cols-7 items-end gap-2 pt-1">
         {raw.map((d, i) => {
           const pct = allEmpty ? GHOST_BARS[i] : Math.max(10, Math.min(100, Math.round((d.min / maxMin) * 100)));
           const barColor = allEmpty
-            ? "color-mix(in srgb, var(--on-inverse) 16%, transparent)"
+            ? "color-mix(in srgb, var(--fg) 16%, transparent)"
             : d.isToday
               ? "var(--primary)"
               : d.min > 0
                 ? "var(--domain-stats-fill)"
-                : "color-mix(in srgb, var(--on-inverse) 14%, transparent)";
+                : "color-mix(in srgb, var(--fg) 14%, transparent)";
           return (
             <div key={d.day} title={`${d.day}: ${d.min} min`} className="flex h-full flex-col items-center justify-end gap-1.5">
-              <div className="relative flex w-full flex-1 items-end overflow-hidden rounded-full bg-white/8 p-0.5">
+              <div className="relative flex w-full flex-1 items-end overflow-hidden rounded-full bg-soft/80 p-0.5">
                 <div
                   className="w-full rounded-full transition-all duration-300"
                   style={{ height: `${pct}%`, background: barColor }}
                 />
               </div>
-              <span className={`text-[11px] font-bold ${d.isToday ? "text-on-inverse" : "text-on-inverse/60"}`}>{d.day}</span>
+              <span className={`text-[11px] font-bold ${d.isToday ? "text-fg" : "text-muted"}`}>{d.day}</span>
             </div>
           );
         })}
@@ -506,7 +506,7 @@ export function LoFiCard() {
         glassEffect
         onPlayingChange={handlePlayingChange}
         onTrackChange={handleTrackChange}
-        className="h-full border-[1.5px] border-line !p-3.5"
+        className="h-full border-[1.5px] border-line !rounded-[28px] !p-3.5"
       />
       <button
         type="button"
