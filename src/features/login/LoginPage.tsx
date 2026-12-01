@@ -1,10 +1,11 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Eye, EyeSlash, Sparkle } from "@phosphor-icons/react";
+import { ArrowRight, Eye, EyeSlash } from "@phosphor-icons/react";
 import { Segmented } from "@/components/ui/misc";
 import { Field, Select } from "@/components/ui/fields";
 import { HorizonDotGlow } from "@/components/ui/HorizonDotGlow";
+import { SeededAvatar } from "@/components/illustrations/SeededAvatar";
 import { firebaseConfigured, emailSignIn, googleSignIn } from "@/core/firebase";
 import { db } from "@/core/db";
 import { ensureProfile, updateSettings } from "@/core/settings";
@@ -32,6 +33,7 @@ export function LoginPage() {
   const [tab, setTab] = useState<CardTab>("signin");
   const [sbConfigured, setSbConfigured] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
   const [focusField, setFocusField] = useState<"none" | "email" | "pw">("none");
 
   useEffect(() => {
@@ -58,20 +60,25 @@ export function LoginPage() {
   };
 
   const cloud = async (fn: () => Promise<string | null>) => {
+    setFormError(null);
     const n = await fn();
     if (n) {
       await ensureProfile();
       await updateSettings({ name: n, profileCreated: true });
       router.push("/");
     } else {
-      strobiSay("Sign-in did not complete. Guest Mode always works.", "error");
+      const msg = "Sign-in did not complete. Guest Mode always works.";
+      setFormError(msg);
+      strobiSay(msg, "error");
     }
   };
 
   const supabaseAuth = async (e: React.FormEvent, mode: "signin" | "signup") => {
     e.preventDefault();
+    setFormError(null);
     if (!email.trim() || pw.length < 6) {
-      strobiSay("Enter a valid email and password (6+ chars).", "error");
+      const msg = "Enter a valid email and password (6+ chars).";
+      setFormError(msg);
       return;
     }
     setBusy(true);
@@ -88,7 +95,8 @@ export function LoginPage() {
       });
       const data = (await res.json()) as { user?: { name: string }; error?: string };
       if (!res.ok || !data.user) {
-        strobiSay(data.error || "Sign-in failed", "error");
+        const msg = data.error || "Sign-in failed. Check your email and password.";
+        setFormError(msg);
         setBusy(false);
         return;
       }
@@ -113,7 +121,7 @@ export function LoginPage() {
         })
         .catch(() => undefined);
     } catch {
-      strobiSay("Could not reach auth server.", "error");
+      setFormError("Could not reach the auth server. Try again or use Guest Mode.");
     }
     setBusy(false);
   };
@@ -171,7 +179,10 @@ export function LoginPage() {
           <div className="mb-5 flex justify-center">
             <Segmented
               value={tab}
-              onChange={(v) => setTab(v as CardTab)}
+              onChange={(v) => {
+                setFormError(null);
+                setTab(v as CardTab);
+              }}
               options={tabOptions}
             />
           </div>
@@ -231,13 +242,22 @@ export function LoginPage() {
                     </div>
                   </Field>
 
+                  {formError && (
+                    <p
+                      role="alert"
+                      className="rounded-2xl border border-[var(--danger-border,var(--border-strong))] bg-[var(--danger-tint,var(--soft))] px-3.5 py-2 text-[13px] font-semibold text-[var(--danger-text,var(--fg))]"
+                    >
+                      {formError}
+                    </p>
+                  )}
+
                   <button
                     type="submit"
                     disabled={busy}
                     className="btn btn-lime mt-1 w-full !min-h-12 text-sm font-extrabold"
                   >
-                    <Sparkle size={16} weight="fill" />
                     {busy ? "Signing in..." : authMode === "signup" ? "Create account" : "Sign in"}
+                    <ArrowRight size={16} weight="bold" />
                   </button>
                 </form>
               )}
@@ -310,8 +330,8 @@ export function LoginPage() {
                 onClick={() => void guest()}
                 className="btn btn-lime w-full !min-h-12 text-sm font-extrabold"
               >
-                <Sparkle size={16} weight="fill" />
                 Start studying
+                <ArrowRight size={16} weight="bold" />
               </button>
               <p className="text-center text-[13px] text-muted">
                 Everything saves locally in your browser.
@@ -330,12 +350,16 @@ export function LoginPage() {
                         placeholder="Your name"
                       />
                     </Field>
-                    <Field label="Avatar seed">
-                      <input
-                        className="input text-base sm:text-sm"
-                        value={seed}
-                        onChange={(e) => setSeed(e.target.value)}
-                      />
+                    <Field label="Buddy look">
+                      <div className="flex items-center gap-2.5">
+                        <SeededAvatar seed={seed || "strobi"} size={40} className="shrink-0" />
+                        <input
+                          className="input text-base sm:text-sm"
+                          value={seed}
+                          onChange={(e) => setSeed(e.target.value)}
+                          placeholder="e.g. strobi"
+                        />
+                      </div>
                     </Field>
                   </>
                 )}
