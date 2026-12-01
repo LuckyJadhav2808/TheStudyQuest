@@ -1,12 +1,15 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import NumberFlow from "@number-flow/react";
-import { CloudArrowUp, Coins, Command, DotsNine, Fire, Lightning, MagnifyingGlass, Moon, PawPrint, Plus, Sun, WifiSlash } from "@phosphor-icons/react";
+import { CloudArrowUp, Coins, Command, DotsNine, Fire, Lightning, MagnifyingGlass, Moon, PawPrint, Plus, Sun, Timer, WifiSlash } from "@phosphor-icons/react";
 import { useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
+import { useTimer } from "@/features/timer/useTimer";
 import { syncWithCloud, useSyncQueue } from "@/lib/cloudSync";
 import { resolveTheme, switchThemeWithRipple } from "@/lib/themeRipple";
+import { fmtClock } from "@/lib/utils";
 import { useUI } from "./ui-store";
 import { ALL_PAGES } from "./nav";
 import { SeededAvatar } from "@/components/illustrations/SeededAvatar";
@@ -19,9 +22,11 @@ function greeting(): string {
 export function Header() {
   const s = useSettings();
   const g = useGame();
+  const t = useTimer();
   const ui = useUI();
   const syncQueue = useSyncQueue();
   const path = usePathname();
+  const showMobileTimer = (t.running || t.rem < t.total) && path !== "/timer";
   const [mounted, setMounted] = useState(false);
   const [xpPulse, setXpPulse] = useState(false);
   const prevXp = useRef<number | null>(null);
@@ -122,10 +127,22 @@ export function Header() {
           <NumberFlow value={g.streak} className="num font-bold" />
         </span>
 
-        {/* Level / XP with thin progress arc */}
+        {/* Mobile live timer pill (replaces bottom-left floating MiniTimer on mobile so cards are never covered) */}
+        {showMobileTimer && (
+          <Link
+            href="/timer"
+            aria-label={`Timer ${fmtClock(t.rem)}. Open focus page`}
+            className="chip sm:hidden !px-2.5 !py-1 bg-lime text-ink border-ink/80 font-bold text-xs"
+          >
+            <Timer size={14} weight="fill" />
+            <span className="num font-display">{fmtClock(t.rem)}</span>
+          </Link>
+        )}
+
+        {/* Level / XP with thin progress arc (hidden on mobile when live timer chip is active so title never truncates) */}
         <span
           data-tour="xp-chip"
-          className={`chip transition-transform duration-300 ${xpPulse ? "scale-110 bg-primary text-on-primary" : ""}`}
+          className={`chip !px-2.5 sm:!px-3 transition-transform duration-300 ${showMobileTimer ? "hidden sm:inline-flex" : "inline-flex"} ${xpPulse ? "scale-110 bg-primary text-on-primary" : ""}`}
           title={`${lp.into}/${lp.need} XP to level ${lp.level + 1} (${g.xp.toLocaleString()} total XP)`}
           aria-label={`Level ${lp.level}, ${g.xp} XP`}
         >
@@ -151,9 +168,9 @@ export function Header() {
           <span className="num hidden text-muted sm:inline text-xs"><NumberFlow value={g.xp} /> XP</span>
         </span>
 
-        {/* Coins */}
+        {/* Coins (hidden on mobile when timer pill is active so page title never truncates) */}
         <span
-          className="chip"
+          className={`chip !px-2.5 sm:!px-3 ${showMobileTimer ? "hidden sm:inline-flex" : "inline-flex"}`}
           title={`${g.coins.toLocaleString()} Coins`}
           aria-label={`${g.coins} coins`}
         >

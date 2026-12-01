@@ -582,9 +582,12 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
       className="h-full gap-1.5 overflow-hidden bg-[var(--domain-notes-tint)]"
     >
       {notes.length === 0 ? (
-        <div className="flex h-full items-center justify-between gap-3 border-t border-line/30 pt-3">
+        <div className="flex h-full flex-col items-center justify-center gap-3 text-center sm:flex-row sm:justify-between sm:text-left sm:border-t sm:border-line/30 sm:pt-3">
+          <div className="grid size-12 place-items-center rounded-2xl bg-surface/80 text-fg shadow-2xs sm:hidden">
+            <Cards size={24} weight="duotone" />
+          </div>
           <div className="min-w-0">
-            <p className="font-display text-sm font-extrabold">No notes yet</p>
+            <p className="font-display text-base sm:text-sm font-extrabold">No notes yet</p>
             <p className="text-[13px] text-muted truncate">Quick markdown and KaTeX notes.</p>
           </div>
           <Link href="/notes" className="btn btn-lime btn-sm shrink-0">Write one</Link>

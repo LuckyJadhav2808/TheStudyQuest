@@ -1119,10 +1119,22 @@ export function NowPlaying({
   };
 
   const body = (
-    <>
+    <div className={cn("flex h-full flex-col justify-between", compact && "max-sm:py-4")}>
       <style>{ROLL_KEYFRAMES}</style>
-      <div className={cn("flex items-center", compact ? "gap-4 pt-1" : "gap-5")}>
-        <div className={cn("relative shrink-0", compact ? "size-20" : "@[22rem]/now-playing:size-32 size-28")}>
+      <div
+        className={cn(
+          "flex items-center",
+          compact
+            ? "max-sm:flex-1 max-sm:flex-col max-sm:justify-center max-sm:text-center max-sm:gap-4 sm:gap-4 sm:pt-1"
+            : "gap-5"
+        )}
+      >
+        <div
+          className={cn(
+            "relative shrink-0",
+            compact ? "size-36 sm:size-20" : "@[22rem]/now-playing:size-32 size-28"
+          )}
+        >
           <div
             className="size-full cursor-grab touch-none select-none rounded-full shadow-[0_6px_16px_-6px_rgba(0,0,0,0.45)] active:cursor-grabbing"
             data-now-playing-disc=""
@@ -1139,8 +1151,8 @@ export function NowPlaying({
           <Tonearm down={playing} compact={compact} />
         </div>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+        <div className={cn("min-w-0", compact ? "w-full sm:flex-1" : "flex-1")}>
+          <div className={cn("flex items-center gap-2", compact && "max-sm:justify-center")}>
             <span aria-hidden="true" className="flex h-3 items-end gap-0.5">
               {Array.from({ length: BAR_COUNT }, (_, i) => (
                 <span
@@ -1175,7 +1187,7 @@ export function NowPlaying({
         </div>
 
         {compact && (
-          <div className="flex shrink-0 items-center gap-1 pt-4">
+          <div className="flex shrink-0 items-center gap-2 pt-2 sm:gap-1 sm:pt-4">
             <button
               aria-label="Previous track"
               className={cn(ICON_BUTTON, "size-8")}
@@ -1276,7 +1288,7 @@ export function NowPlaying({
           </button>
         </div>
       )}
-    </>
+    </div>
   );
 
   const style = { "--now-playing-accent": accent } as React.CSSProperties;

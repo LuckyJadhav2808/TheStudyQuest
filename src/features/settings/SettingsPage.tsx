@@ -88,10 +88,11 @@ export function SettingsPage() {
       <div className="h-full min-h-0 w-full">
         <BentoCard
           action={
-            <div className="max-w-full overflow-x-auto no-scrollbar">
+            <div className="w-full max-w-full">
               <Segmented<TabKey>
                 value={tab}
                 onChange={setTab}
+                className="flex-wrap justify-center rounded-2xl sm:flex-nowrap sm:rounded-full"
                 options={[
                   { value: "profile", label: "Profile" },
                   { value: "look", label: "Look & Sound" },

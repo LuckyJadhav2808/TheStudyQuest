@@ -98,7 +98,7 @@ export function BentoCard({
               </p>
             )}
           </div>
-          {action && <div className="flex max-w-full flex-wrap items-center gap-1.5">{action}</div>}
+          {action && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">{action}</div>}
         </div>
       )}
 

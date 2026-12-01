@@ -47,7 +47,7 @@ export function MiniTimer() {
   return (
     <>
       {showMini && (
-        <motion.button drag dragMomentum={false} onClick={() => router.push("/timer")} aria-label={`Timer ${fmtClock(t.rem)}. Open focus page`} className="fixed bottom-28 left-3 z-40 flex min-h-11 items-center gap-2 rounded-full border-[1.5px] border-ink bg-lime px-4 py-2 font-bold text-ink shadow-lg sm:bottom-6 sm:left-24" whileTap={{ scale: 0.95 }}>
+        <motion.button drag dragMomentum={false} onClick={() => router.push("/timer")} aria-label={`Timer ${fmtClock(t.rem)}. Open focus page`} className="hidden sm:flex fixed bottom-6 left-24 z-40 min-h-11 items-center gap-2 rounded-full border-[1.5px] border-ink bg-lime px-4 py-2 font-bold text-ink shadow-lg" whileTap={{ scale: 0.95 }}>
           <Timer size={18} weight="fill" /><span className="num font-display text-lg">{fmtClock(t.rem)}</span>
         </motion.button>
       )}
