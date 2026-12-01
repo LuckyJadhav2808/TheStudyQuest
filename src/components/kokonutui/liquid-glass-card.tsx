@@ -667,30 +667,33 @@ function Disc({ artwork }: { artwork: number }) {
   );
 }
 
-function Tonearm({ down }: { down: boolean }) {
+function Tonearm({ down, compact = false }: { down: boolean; compact?: boolean }) {
   return (
     <svg
       aria-hidden="true"
-      className="pointer-events-none absolute -top-1 -right-4 h-[80%] w-auto origin-[77.5%_10%] transition-transform duration-500 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none"
-      style={{ transform: down ? "rotate(11deg)" : "rotate(-8deg)" }}
+      className={cn(
+        "pointer-events-none absolute w-auto origin-[77.5%_10%] transition-transform duration-500 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none",
+        compact ? "-top-0.5 -right-1.5 h-[76%]" : "-top-1 -right-4 h-[80%]"
+      )}
+      style={{ transform: down ? "rotate(12deg)" : "rotate(-6deg)" }}
       viewBox="0 0 40 110"
     >
       <circle
-        className="fill-zinc-200 stroke-zinc-300 dark:fill-zinc-700 dark:stroke-zinc-600"
+        className="fill-soft stroke-line"
         cx="31"
         cy="11"
         r="8"
       />
-      <circle className="fill-zinc-400" cx="31" cy="11" r="3" />
+      <circle className="fill-muted" cx="31" cy="11" r="3" />
       <path
-        className="fill-none stroke-zinc-400 dark:stroke-zinc-500"
+        className="fill-none stroke-muted"
         d="M31 11 L31 70 L18 92"
         strokeLinecap="round"
         strokeLinejoin="round"
         strokeWidth="2.5"
       />
       <rect
-        className="fill-zinc-600 dark:fill-zinc-300"
+        className="fill-fg"
         height="12"
         rx="1.5"
         transform="rotate(32 16 96)"
@@ -1118,8 +1121,8 @@ export function NowPlaying({
   const body = (
     <>
       <style>{ROLL_KEYFRAMES}</style>
-      <div className={cn("flex items-center", compact ? "gap-3" : "gap-5")}>
-        <div className={cn("relative shrink-0", compact ? "size-16" : "@[22rem]/now-playing:size-32 size-28")}>
+      <div className={cn("flex items-center", compact ? "gap-4" : "gap-5")}>
+        <div className={cn("relative shrink-0", compact ? "size-20" : "@[22rem]/now-playing:size-32 size-28")}>
           <div
             className="size-full cursor-grab touch-none select-none rounded-full shadow-[0_6px_16px_-6px_rgba(0,0,0,0.45)] active:cursor-grabbing"
             data-now-playing-disc=""
@@ -1133,7 +1136,7 @@ export function NowPlaying({
           >
             <Disc artwork={track.artwork ?? trackIndex % 3} />
           </div>
-          <Tonearm down={playing} />
+          <Tonearm down={playing} compact={compact} />
         </div>
 
         <div className="min-w-0 flex-1">

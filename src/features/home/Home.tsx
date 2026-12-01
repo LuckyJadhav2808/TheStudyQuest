@@ -32,8 +32,8 @@ export function Home() {
   add("notes", "Notes", <NotesDeck onPicker={() => setPicker(true)} />);
   const span = SPAN[Math.max(1, bottom.length)];
   const panels: Panel[] = [
-    { id: "flow", label: "Flow", className: "sm:col-span-2 lg:col-span-8", node: <FlowStation hidden={hidden} onPicker={() => setPicker(true)} /> },
-    { id: "quests", label: "Quests", className: "lg:col-span-4", node: <QuestsCard /> },
+    { id: "flow", label: "Flow", className: "sm:col-span-2 lg:col-span-6", node: <FlowStation hidden={hidden} onPicker={() => setPicker(true)} /> },
+    { id: "quests", label: "Quests", className: "lg:col-span-6", node: <QuestsCard /> },
     ...bottom.map((b) => ({ ...b, className: span })),
   ];
   return (
@@ -64,7 +64,7 @@ export function Home() {
       <div className="flex h-full min-h-0 flex-col gap-3">
         {!hidden.includes("banner") && <HomeBanner subtitle={dateStr || "Make it count."} />}
         <div className="min-h-0 flex-1">
-          <Panels className="h-full sm:grid-cols-2 sm:grid-rows-3 lg:grid-cols-12 lg:grid-rows-[minmax(0,1.55fr)_minmax(0,1fr)]" panels={panels} />
+          <Panels className="h-full sm:grid-cols-2 sm:grid-rows-3 lg:grid-cols-12 lg:grid-rows-[minmax(0,1.25fr)_minmax(0,1fr)]" panels={panels} />
         </div>
       </div>
       <Modal open={picker} onClose={() => setPicker(false)} title="Dashboard widgets">

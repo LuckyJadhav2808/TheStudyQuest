@@ -170,45 +170,54 @@ export function HomeBanner({ subtitle }: { subtitle: string }) {
       className="relative hidden sm:flex shrink-0 items-center justify-between gap-4 overflow-hidden rounded-[24px] border border-line px-5 py-3.5 shadow-2xs"
       style={{ backgroundImage: sky.gradient }}
     >
-      {/* Concentric sky halo + layered clouds / stars + sun or cratered moon */}
+      {/* 1. Stretched horizon clouds */}
       <svg
         aria-hidden
         viewBox="0 0 600 120"
         preserveAspectRatio="none"
         className="pointer-events-none absolute inset-0 h-full w-full"
       >
-        <circle cx="520" cy="30" r="76" fill={sky.glowColor} opacity="0.45" />
-        <circle cx="520" cy="30" r="46" fill={sky.glowColor} opacity="0.7" />
-        {sky.celestial === "moon" ? (
-          <g opacity={isDark ? 0.9 : 0.75}>
-            <circle cx="520" cy="30" r="16" fill="#e2e8f0" />
-            <circle cx="514" cy="25" r="3.5" fill="#94a3b8" />
-            <circle cx="525" cy="35" r="2.5" fill="#94a3b8" />
-            <circle cx="523" cy="23" r="1.8" fill="#cbd5e1" />
-          </g>
-        ) : (
-          <circle
-            cx="520"
-            cy={sky.celestial === "sunset" ? 56 : 30}
-            r="17"
-            fill={sky.celestial === "sunset" ? "#fb923c" : "#facc15"}
-            opacity={isDark ? 0.75 : 0.9}
-          />
-        )}
-        {sky.showStars && (
-          <g fill={isDark ? "#e0f2fe" : "#6366f1"} opacity={isDark ? 0.85 : 0.45}>
-            <circle cx="88" cy="22" r="1.3" />
-            <circle cx="195" cy="18" r="1" />
-            <circle cx="315" cy="28" r="1.5" />
-            <circle cx="430" cy="18" r="1.1" />
-            <path d="M250,24 L252,29 L257,31 L252,33 L250,38 L248,33 L243,31 L248,29 Z" />
-            <path d="M395,38 L396.5,42 L400.5,43.5 L396.5,45 L395,49 L393.5,45 L389.5,43.5 L393.5,42 Z" />
-          </g>
-        )}
         <path
           d="M30,120 C60,78 122,74 160,96 C198,58 268,64 298,98 C338,66 408,72 444,104 C480,78 538,84 580,120 Z"
           fill={sky.cloudFill}
         />
+      </svg>
+
+      {/* 2. True 1:1 aspect celestial body (never stretched) + stars */}
+      <svg
+        aria-hidden
+        viewBox="0 0 240 120"
+        preserveAspectRatio="xMaxYMid meet"
+        className="pointer-events-none absolute inset-y-0 right-0 h-full w-auto"
+      >
+        <circle cx="185" cy="36" r="58" fill={sky.glowColor} opacity="0.42" />
+        <circle cx="185" cy="36" r="34" fill={sky.glowColor} opacity="0.68" />
+        {sky.celestial === "moon" ? (
+          <g opacity={isDark ? 0.92 : 0.78}>
+            <circle cx="185" cy="36" r="15" fill="#e2e8f0" />
+            <circle cx="179" cy="31" r="3.2" fill="#94a3b8" />
+            <circle cx="190" cy="41" r="2.4" fill="#94a3b8" />
+            <circle cx="188" cy="29" r="1.6" fill="#cbd5e1" />
+          </g>
+        ) : (
+          <circle
+            cx="185"
+            cy={sky.celestial === "sunset" ? 64 : 36}
+            r="15"
+            fill={sky.celestial === "sunset" ? "#fb923c" : "#facc15"}
+            opacity={isDark ? 0.8 : 0.92}
+          />
+        )}
+        {sky.showStars && (
+          <g fill={isDark ? "#e0f2fe" : "#6366f1"} opacity={isDark ? 0.85 : 0.45}>
+            <circle cx="24" cy="24" r="1.4" />
+            <circle cx="72" cy="18" r="1.1" />
+            <circle cx="118" cy="28" r="1.5" />
+            <circle cx="148" cy="16" r="1.1" />
+            <path d="M96,22 L98,27 L103,29 L98,31 L96,36 L94,31 L89,29 L94,27 Z" />
+            <path d="M142,46 L143.5,50 L147.5,51.5 L143.5,53 L142,57 L140.5,53 L136.5,51.5 L140.5,50 Z" />
+          </g>
+        )}
       </svg>
 
       {/* Left: Greeting + date */}
