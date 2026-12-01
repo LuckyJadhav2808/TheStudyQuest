@@ -6,6 +6,7 @@ import { Panels, type Panel } from "@/components/shell/Panels";
 import { useUI } from "@/components/shell/ui-store";
 import { Modal } from "@/components/ui/modal";
 import { PageFrame } from "@/components/ui/misc";
+import { useIsMobile } from "@/components/ui/useMedia";
 import { updateSettings, useSettings } from "@/core/settings";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FlowStation, LoFiCard, NotesDeck, QuestsCard, VelocityCard } from "./HomeWidgets";
@@ -18,6 +19,7 @@ const emptySubscribe = () => () => {};
 
 export function Home() {
   const s = useSettings();
+  const mobile = useIsMobile();
   const [picker, setPicker] = useState(false);
   const dateStr = useSyncExternalStore(
     emptySubscribe,
@@ -41,24 +43,26 @@ export function Home() {
       title="Today"
       subtitle={dateStr || "Make it count."}
       actions={
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => useUI.getState().set({ studyLogOpen: true })}
-            className="chip !min-h-[44px] sm:!min-h-8 !px-3.5 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
-          >
-            <CalendarCheck size={14} weight="bold" />
-            <span>Study Log</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setPicker(true)}
-            className="chip !min-h-[44px] sm:!min-h-8 !px-3.5 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
-          >
-            <SlidersHorizontal size={14} weight="bold" />
-            <span>Widgets</span>
-          </button>
-        </div>
+        mobile ? undefined : (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => useUI.getState().set({ studyLogOpen: true })}
+              className="chip !min-h-[44px] sm:!min-h-8 !px-3.5 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
+            >
+              <CalendarCheck size={14} weight="bold" />
+              <span>Study Log</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPicker(true)}
+              className="chip !min-h-[44px] sm:!min-h-8 !px-3.5 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
+            >
+              <SlidersHorizontal size={14} weight="bold" />
+              <span>Widgets</span>
+            </button>
+          </div>
+        )
       }
     >
       <div className="flex h-full min-h-0 flex-col gap-3">
