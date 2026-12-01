@@ -249,6 +249,9 @@
   --soft: var(--surface-2);
   --fg: var(--ink);
   --muted: var(--ink-muted);
+  --atmosphere: radial-gradient(75% 110% at 14% 0%, rgba(185, 236, 192, 0.34) 0%, transparent 62%),
+    radial-gradient(65% 100% at 86% 0%, rgba(223, 243, 252, 0.45) 0%, transparent 60%),
+    linear-gradient(180deg, rgba(252, 233, 184, 0.14) 0%, transparent 100%);
   color-scheme: light;
 }
 
@@ -331,6 +334,8 @@
   --soft: var(--surface-2);
   --fg: var(--ink);
   --muted: var(--ink-muted);
+  --atmosphere: radial-gradient(70% 105% at 18% 0%, rgba(232, 80, 2, 0.16) 0%, transparent 62%),
+    radial-gradient(60% 95% at 85% 0%, rgba(77, 166, 255, 0.10) 0%, transparent 58%);
   color-scheme: dark;
 }
 

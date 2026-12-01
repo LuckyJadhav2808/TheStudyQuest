@@ -5,7 +5,8 @@ import { useMemo } from "react";
 import { Bar, BarChart, Cell, Pie, PieChart, PolarAngleAxis, PolarGrid, Radar, RadarChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { DownloadSimple, Printer } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";
-import { Card, CardTitle, Empty, PageFrame, TickGauge } from "@/components/ui/misc";
+import { Card, CardTitle, Empty, PageFrame } from "@/components/ui/misc";
+import { Sparkline, TickBarProgress } from "@/components/ui/StudyVisuals";
 import { db } from "@/core/db";
 import { useGame, useSettings } from "@/core/settings";
 import { downloadBlob, todayKey } from "@/lib/utils";
@@ -40,7 +41,19 @@ export function AnalyticsPage() {
   const tip = { borderRadius: 16, border: "1.5px solid var(--border-strong)", background: "var(--surface)", color: "var(--ink)" };
   const heat = (
     <Card className="gap-3 bg-[var(--domain-stats-tint)]">
-      <CardTitle sub={`${(total / 60).toFixed(1)} focus hours in total`} right={<div className="flex gap-2 no-print"><button className="btn btn-sm" onClick={csv}><DownloadSimple size={16} />CSV</button><button className="btn btn-sm" onClick={txt}>TXT</button><button className="btn btn-sm btn-ink" onClick={() => window.print()}><Printer size={16} />PDF</button></div>}>Past year</CardTitle>
+      <CardTitle
+        sub={`${(total / 60).toFixed(1)} focus hours in total`}
+        right={
+          <div className="flex items-center gap-2 no-print">
+            {d.weeks.some((w) => w.min > 0) && <Sparkline values={d.weeks.map((w) => w.min)} className="hidden sm:block h-6 w-20" />}
+            <button className="btn btn-sm" onClick={csv}><DownloadSimple size={16} />CSV</button>
+            <button className="btn btn-sm" onClick={txt}>TXT</button>
+            <button className="btn btn-sm btn-ink" onClick={() => window.print()}><Printer size={16} />PDF</button>
+          </div>
+        }
+      >
+        Past year
+      </CardTitle>
       <div className="scroll-thin min-h-0 flex-1 overflow-x-auto">
         {live.length === 0 ? <Empty title="No study data yet" hint="Finish a focus block and your heatmap starts filling in." /> : (
           <div className="grid grid-flow-col grid-rows-7 gap-[3px]" style={{ width: "max-content" }} aria-label="365 day heatmap">
@@ -67,8 +80,8 @@ export function AnalyticsPage() {
   const weekly = (
     <Card className="gap-2 surface-inverse">
       <CardTitle
-        sub={`Goal ${weeklyGoal} min a week`}
-        right={<TickGauge pct={weeklyGoal > 0 ? thisWeekMin / weeklyGoal : 0} label="Goal" className="w-16" />}
+        sub={`Goal ${weeklyGoal} min a week (${weeklyGoal > 0 ? Math.min(100, Math.round((thisWeekMin / weeklyGoal) * 100)) : 0}%)`}
+        right={<TickBarProgress pct={weeklyGoal > 0 ? thisWeekMin / weeklyGoal : 0} ticks={14} className="w-28" />}
       >
         Weekly velocity
       </CardTitle>

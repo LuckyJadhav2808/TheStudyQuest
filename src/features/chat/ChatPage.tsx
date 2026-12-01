@@ -14,6 +14,15 @@ import { deleteWithUndo, useRows } from "@/features/shared/hooks";
 import { AiError, streamAI } from "@/lib/aiClient";
 import { MarkdownView } from "@/lib/MarkdownView";
 
+const CHAT_PROMPTS = [
+  "Summarize my notes",
+  "What is cloud computing?",
+  "Explain deadlocks in easy language",
+  "Quiz me on my next topic",
+  "Solve x^2 - 5x + 6 = 0",
+  "Make a quick study plan",
+];
+
 interface SpeechRec { lang: string; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; start: () => void; stop: () => void }
 type RecCtor = new () => SpeechRec;
 
@@ -72,7 +81,23 @@ export function ChatPage() {
   const chat = (
     <HeroCard tint="tools" hardShadow className="h-full" bodyClassName="gap-2">
       <div className="scroll-thin min-h-0 flex-1 space-y-3" aria-live="polite">
-        {!cur && live === null && <EmptyState title="Ask me anything" hint={`Chatting as ${getPersona(persona).name}. Your threads stay on this device.`} mood="happy" ghostCount={2} ghostLabel="Prompt" />}
+        {!cur && live === null && (
+          <div className="flex flex-col gap-3">
+            <EmptyState title="Ask me anything" hint={`Chatting as ${getPersona(persona).name}. Your threads stay on this device.`} mood="happy" ghostCount={2} ghostLabel="Prompt" />
+            <div className="flex flex-wrap justify-center gap-1.5 px-2">
+              {CHAT_PROMPTS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => void send(q)}
+                  className="chip !min-h-[40px] sm:!min-h-8 bg-surface text-[13px] font-semibold hover:border-border-strong transition-colors"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {[...(cur?.messages ?? []), ...(live !== null ? [{ role: "assistant" as const, content: live || "...", at: 0 }] : [])].map((m, i) => (
           <div
             key={i}

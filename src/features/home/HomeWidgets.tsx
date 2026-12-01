@@ -12,7 +12,8 @@ import { BentoCard } from "@/components/shell/BentoCard";
 import { DeferredMount } from "@/components/ui/DeferredMount";
 import { HeroCard } from "@/components/ui/design-primitives";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Empty, IconBadge, ProgressBar, Segmented, TickGauge } from "@/components/ui/misc";
+import { Empty, IconBadge, ProgressBar, Segmented } from "@/components/ui/misc";
+import { DateBadge, TickBarProgress } from "@/components/ui/StudyVisuals";
 import { Illustration } from "@/components/illustrations/Illustration";
 import { GenerativeCover } from "@/components/illustrations/GenerativeCover";
 import { StrobiFace } from "@/features/strobi/StrobiFace";
@@ -75,16 +76,14 @@ export function ExamTile() {
     >
       <div className="flex items-center gap-2.5 min-w-0">
         {next ? (
-          <span className="font-display num text-2xl font-black leading-none" style={{ color }}>
-            <NumberFlow value={next.d} />
-          </span>
+          <DateBadge date={next.e.date} />
         ) : (
           <Illustration name="calendar" tone="quests" className="w-7 h-6" />
         )}
-        <span className="min-w-0 text-xs font-bold truncate">
+        <span className="min-w-0 text-[13px] font-bold truncate">
           {next ? (
             <>
-              days to <span className="underline decoration-current/30">{next.e.title}</span>
+              <span className="num font-black" style={{ color }}><NumberFlow value={next.d} />d</span> to <span className="underline decoration-current/30">{next.e.title}</span>
             </>
           ) : (
             "No exam scheduled. Add one"
@@ -375,7 +374,7 @@ export function VelocityCard() {
               {deltaMin >= 0 ? `+${deltaMin}m` : `${deltaMin}m`} vs yest
             </span>
           )}
-          <TickGauge pct={s.focusGoalMin > 0 ? todayMin / s.focusGoalMin : 0} className="w-12" />
+          <TickBarProgress pct={s.focusGoalMin > 0 ? todayMin / s.focusGoalMin : 0} ticks={10} className="w-20" />
           <span className="font-display num text-base sm:text-lg font-bold text-[var(--domain-stats-fill)]">{(total / 60).toFixed(1)}h</span>
         </div>
       }

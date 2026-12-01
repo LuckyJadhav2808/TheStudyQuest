@@ -8,6 +8,7 @@ import { useUI } from "@/components/shell/ui-store";
 import { EmptyState } from "@/components/ui/design-primitives";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageFrame, ProgressBar } from "@/components/ui/misc";
+import { DateBadge, JourneyStepper } from "@/components/ui/StudyVisuals";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field } from "@/components/ui/fields";
 import { emit } from "@/core/events";
@@ -188,14 +189,15 @@ export function ExamsPage() {
                 className="tile flex flex-col gap-2 border-[1.5px] border-line p-3"
                 style={{ background: `color-mix(in srgb, ${r.c} 25%, var(--color-surface))` }}
               >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="font-bold text-sm truncate">{e.title}</p>
-                    <p className="text-[11px] text-muted">
-                      {r.l} · {e.date}
-                    </p>
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <DateBadge date={e.date} />
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm truncate">{e.title}</p>
+                      <p className="text-[13px] text-muted">{r.l}</p>
+                    </div>
                   </div>
-                  <p className="font-display num text-3xl font-black leading-none">{d < 0 ? "Done" : d}</p>
+                  <p className="font-display num text-3xl font-black leading-none shrink-0">{d < 0 ? "Done" : d}</p>
                 </div>
                 <ProgressBar pct={cov} color={r.c} />
                 <div className="flex items-center justify-between gap-2 pt-1">
@@ -234,6 +236,13 @@ export function ExamsPage() {
     >
       <ScrollArea className="flex-1 min-h-0 pr-1">
         <div className="space-y-3 pb-2">
+          {sorted.length > 0 && (() => {
+            const totalItems = sorted.reduce((a, ex) => a + ex.checklist.length, 0);
+            const doneItems = sorted.reduce((a, ex) => a + ex.checklist.filter((c) => c.done).length, 0);
+            const ratio = totalItems > 0 ? doneItems / totalItems : 0;
+            const stage = ratio >= 0.9 ? 3 : ratio >= 0.5 ? 2 : ratio > 0 ? 1 : 0;
+            return <JourneyStepper title="Overall exam readiness" steps={["Plan", "Notes", "Practice", "Ready"]} activeIndex={stage} />;
+          })()}
           {sorted.length === 0 && <EmptyState title="Nothing to cover yet" hint="Add an exam to track its syllabus topics." mood="idle" />}
           {sorted.map((e) => (
             <section key={e.id} className="tile p-3">

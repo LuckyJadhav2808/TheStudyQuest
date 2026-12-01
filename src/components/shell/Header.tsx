@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import NumberFlow from "@number-flow/react";
-import { CloudArrowUp, Coins, Command, DotsNine, Fire, Lightning, Moon, PawPrint, Plus, Sun, WifiSlash } from "@phosphor-icons/react";
+import { CloudArrowUp, Coins, Command, DotsNine, Fire, Lightning, MagnifyingGlass, Moon, PawPrint, Plus, Sun, WifiSlash } from "@phosphor-icons/react";
 import { useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
 import { syncWithCloud, useSyncQueue } from "@/lib/cloudSync";
@@ -195,7 +195,19 @@ export function Header() {
 
         <button
           data-tour="command-palette"
-          className="btn btn-icon btn-ghost hidden border-0 sm:inline-flex hover:bg-soft"
+          type="button"
+          className="hidden md:inline-flex items-center gap-2 rounded-full border border-line bg-surface/85 px-3.5 py-1.5 text-[13px] font-medium text-muted shadow-2xs transition hover:border-border-strong hover:text-fg"
+          aria-label="Search anything (Ctrl+K)"
+          title="Command Palette (Ctrl+K)"
+          onClick={() => ui.set({ palette: true })}
+        >
+          <MagnifyingGlass size={15} weight="bold" />
+          <span>Search anything…</span>
+          <kbd className="ml-1 rounded-full bg-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-muted">⌘K</kbd>
+        </button>
+
+        <button
+          className="btn btn-icon btn-ghost hidden border-0 sm:inline-flex md:hidden hover:bg-soft"
           aria-label="Open command palette (Ctrl+K)"
           title="Command Palette (Ctrl+K)"
           onClick={() => ui.set({ palette: true })}
