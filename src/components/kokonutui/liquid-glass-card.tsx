@@ -1125,14 +1125,14 @@ export function NowPlaying({
         className={cn(
           "flex items-center",
           compact
-            ? "max-sm:flex-1 max-sm:flex-col max-sm:justify-center max-sm:text-center max-sm:gap-4 sm:gap-4 sm:pt-1"
+            ? "flex-1 max-sm:flex-col max-sm:justify-center max-sm:text-center max-sm:gap-4 sm:gap-4"
             : "gap-5"
         )}
       >
         <div
           className={cn(
             "relative shrink-0",
-            compact ? "size-36 sm:size-20" : "@[22rem]/now-playing:size-32 size-28"
+            compact ? "size-36 sm:size-28" : "@[22rem]/now-playing:size-32 size-28"
           )}
         >
           <div
@@ -1166,7 +1166,7 @@ export function NowPlaying({
                 />
               ))}
             </span>
-            <span className="font-medium text-[11px] text-muted uppercase tracking-wider">
+            <span className="font-medium text-xs text-muted">
               Now playing
             </span>
           </div>
@@ -1187,7 +1187,7 @@ export function NowPlaying({
         </div>
 
         {compact && (
-          <div className="flex shrink-0 items-center gap-2 pt-2 sm:gap-1 sm:pt-4">
+          <div className="flex shrink-0 items-center gap-2 pt-2 sm:gap-1 sm:pt-3">
             <button
               aria-label="Previous track"
               className={cn(ICON_BUTTON, "size-8")}

@@ -50,7 +50,7 @@ export function ChestTile() {
       onClick={() => void open()}
       disabled={!ready}
       className={`inline-flex min-h-9 sm:min-h-0 items-center gap-2 rounded-full border border-border-strong/30 bg-[var(--warning-tint)] px-3 py-1.5 text-left text-[var(--warning-text)] transition hover:brightness-95 disabled:opacity-60 ${
-        ready ? "ring-2 ring-primary/80 animate-pulse" : ""
+        ready ? "ring-2 ring-primary/80 animate-pulse motion-reduce:animate-none" : ""
       }`}
       aria-label="Daily treasure chest"
     >
@@ -155,18 +155,18 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
             </span>
           )}
           <CurvedCorner>
-            <Link href="/timer" aria-label="Open focus page" className="grid size-8 place-items-center rounded-full bg-surface-inverse text-on-inverse transition-transform duration-150 ease-out hover:scale-105">
+            <Link href="/timer" aria-label="Open focus page" className="grid size-8 place-items-center rounded-full bg-surface-inverse text-on-inverse transition-[transform,filter] duration-150 ease-out hover:brightness-90 active:scale-95">
               <ArrowUpRight size={16} weight="bold" />
             </Link>
           </CurvedCorner>
         </div>
       }
-      className="h-full gap-2"
+      className="h-full gap-1.5"
     >
-      <div className="flex h-full w-full flex-col justify-between gap-2">
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-around gap-3 sm:flex-row sm:justify-evenly">
+      <div className="flex h-full min-h-0 w-full flex-col justify-between gap-1.5">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-around gap-2 sm:flex-row sm:justify-evenly">
           {/* Left: Animated Hourglass + Start button */}
-          <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 flex-1 w-full">
+          <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 flex-1 w-full">
             <HourglassTimer
               pct={t.pct}
               rem={t.rem}
@@ -174,7 +174,7 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
               label={t.kind === "focus" ? "Focus" : t.kind === "short" ? "Break" : "Long break"}
             />
             <button
-              className="btn btn-lime px-6 py-1.5 text-sm font-bold shadow-sm transition-transform duration-150 ease-out hover:scale-105 active:scale-95 shrink-0"
+              className="btn btn-lime px-6 py-1.5 text-sm font-bold shadow-sm transition-[transform,filter] duration-150 ease-out hover:brightness-95 active:scale-95 shrink-0"
               onClick={t.running ? t.pause : t.start}
             >
               {t.running ? <><Pause size={16} weight="fill" /> Pause</> : <><Play size={16} weight="fill" /> Start</>}
@@ -182,7 +182,7 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
           </div>
 
           {/* Right: Clean duration switcher + Chest + Next exam link */}
-          <div className="flex w-full max-w-[280px] flex-col items-center justify-center gap-2.5 shrink-0 min-w-0 sm:w-auto sm:max-w-[230px] sm:items-end">
+          <div className="flex w-full max-w-[280px] flex-col items-center justify-center gap-2 shrink-0 min-w-0 sm:w-auto sm:max-w-[230px] sm:items-end">
             <div className="inline-flex rounded-full border border-border-strong/50 bg-surface/85 p-0.5 shadow-2xs">
               <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
               <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
@@ -194,7 +194,7 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
         </div>
 
         {/* Bottom: Full-width daily focus track (mirrors NowPlaying bottom seek bar) */}
-        <div className="shrink-0 mt-1 pt-2 border-t border-line/20">
+        <div className="shrink-0 pt-1.5 border-t border-line/20">
           <ProgressBar pct={s.focusGoalMin > 0 ? Math.min(1, todayMin / s.focusGoalMin) : 0} className="!h-1.5" />
           <div className="mt-1 flex items-center justify-between text-[12px] font-medium text-muted tabular-nums">
             <span><NumberFlow value={todayMin} />m / {s.focusGoalMin}m goal</span>
@@ -236,7 +236,7 @@ export function QuestsCard() {
       <div className="flex h-full min-h-0 flex-1 flex-col gap-2">
         {tab === "active" && (
           <form
-            className="flex items-center gap-2 border-b border-line/30 pb-1.5 shrink-0"
+            className="flex items-center gap-2 rounded-lg border-b border-line/30 px-1.5 pb-1.5 shrink-0 transition-colors focus-within:border-primary focus-within:ring-2 focus-within:ring-focus/40"
             onSubmit={async (e) => {
               e.preventDefault();
               const title = quickTitle.trim();
@@ -368,8 +368,6 @@ export function QuestsCard() {
   );
 }
 
-const GHOST_BARS = [24, 48, 34, 62, 42, 54, 20];
-
 export function VelocityCard() {
   const logs = useLiveQuery(() => db.studyLogs.toArray(), [], []);
   const s = useSettings();
@@ -395,7 +393,7 @@ export function VelocityCard() {
   return (
     <BentoCard
       title="Study velocity"
-      subtitle={allEmpty ? "7-day focus pulse" : `Goal ${s.focusGoalMin}m / day`}
+      subtitle={allEmpty ? "No sessions yet · 7-day focus" : `Goal ${s.focusGoalMin}m / day`}
       action={
         <div className="flex items-center gap-2">
           <TickBarProgress pct={s.focusGoalMin > 0 ? todayMin / s.focusGoalMin : 0} ticks={8} className="w-16" />
@@ -405,10 +403,10 @@ export function VelocityCard() {
       className="h-full gap-2"
     >
       <div role="img" aria-label={chartSummary} className="grid flex-1 min-h-0 grid-cols-7 items-end gap-2 pt-1">
-        {raw.map((d, i) => {
-          const pct = allEmpty ? GHOST_BARS[i] : Math.max(10, Math.min(100, Math.round((d.min / maxMin) * 100)));
+        {raw.map((d) => {
+          const pct = allEmpty ? 12 : Math.max(10, Math.min(100, Math.round((d.min / maxMin) * 100)));
           const barColor = allEmpty
-            ? "color-mix(in srgb, var(--fg) 16%, transparent)"
+            ? "color-mix(in srgb, var(--fg) 14%, transparent)"
             : d.isToday
               ? "var(--primary)"
               : d.min > 0
@@ -418,7 +416,7 @@ export function VelocityCard() {
             <div key={d.day} title={`${d.day}: ${d.min} min`} className="flex h-full flex-col items-center justify-end gap-1.5">
               <div className="relative flex w-full flex-1 items-end overflow-hidden rounded-full bg-soft/80 p-0.5">
                 <div
-                  className="w-full rounded-full transition-all duration-300"
+                  className="w-full rounded-full transition-[height,background-color] duration-300"
                   style={{ height: `${pct}%`, background: barColor }}
                 />
               </div>

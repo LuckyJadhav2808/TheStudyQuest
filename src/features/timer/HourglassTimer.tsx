@@ -100,8 +100,8 @@ export function HourglassTimer({
         <div className="font-display num text-3xl sm:text-4xl font-black leading-none tracking-tight text-fg">
           {fmtClock(rem)}
         </div>
-        <div className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-muted">
-          {running && <span className="size-1.5 rounded-full bg-primary animate-pulse" />}
+        <div className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-muted">
+          {running && <span className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />}
           <span>{label}</span>
         </div>
       </div>

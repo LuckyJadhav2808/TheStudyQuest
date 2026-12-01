@@ -239,7 +239,7 @@ export function HomeBanner({ subtitle }: { subtitle: string }) {
       <div className="relative z-10 flex shrink-0 items-center gap-2">
         <Link
           href="/tasks"
-          className={`inline-flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-[13px] font-bold backdrop-blur-xs transition-colors ${sky.pillClass}`}
+          className={`inline-flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-[13px] font-bold transition-colors ${sky.pillClass}`}
         >
           <CheckSquare size={16} weight="duotone" className={isDark ? "text-sky-300" : "text-sky-700"} />
           <span className="num font-black">{stats.tasksDue}</span>
@@ -247,7 +247,7 @@ export function HomeBanner({ subtitle }: { subtitle: string }) {
         </Link>
         <Link
           href="/timetable"
-          className={`inline-flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-[13px] font-bold backdrop-blur-xs transition-colors ${sky.pillClass}`}
+          className={`inline-flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-[13px] font-bold transition-colors ${sky.pillClass}`}
         >
           <CalendarBlank size={16} weight="duotone" className={isDark ? "text-teal-300" : "text-teal-700"} />
           <span className="num font-black">{stats.classesToday}</span>
@@ -255,7 +255,7 @@ export function HomeBanner({ subtitle }: { subtitle: string }) {
         </Link>
         <Link
           href="/exams"
-          className={`inline-flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-[13px] font-bold backdrop-blur-xs transition-colors ${sky.pillClass}`}
+          className={`inline-flex items-center gap-2 rounded-2xl border px-3 py-1.5 text-[13px] font-bold transition-colors ${sky.pillClass}`}
         >
           <GraduationCap size={16} weight="duotone" className={isDark ? "text-violet-300" : "text-violet-700"} />
           <span className="num font-black">{stats.examsUpcoming}</span>
