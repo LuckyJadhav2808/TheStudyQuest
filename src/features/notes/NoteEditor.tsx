@@ -24,12 +24,13 @@ const lowlight = createLowlight(common);
 import { Segmented } from "@/components/ui/misc";
 import { Modal } from "@/components/ui/modal";
 import { emit } from "@/core/events";
-import { notesRepo } from "@/core/repos";
+import { flashcardsRepo, notesRepo } from "@/core/repos";
 import type { Note } from "@/core/types";
 import { askAI } from "@/lib/aiClient";
 import { summarizeWithLocalAi } from "@/lib/localAi";
 import { MarkdownView } from "@/lib/MarkdownView";
-import { generateLocalStudyQuestion, suggestTags } from "@/lib/localNlp";
+import { extractTopics, generateLocalStudyQuestion, suggestTags } from "@/lib/localNlp";
+import { solveNaturalMathPrompt } from "@/lib/mathSolver";
 import { useDictation } from "@/lib/useDictation";
 import { strobiSay, strobiToast } from "@/features/strobi/toast";
 import { MATH_PALETTE } from "./autocompleteDataset";
@@ -490,6 +491,55 @@ export function NoteEditor({
       }
     }
     setRewriting(false);
+  };
+
+  const runSelectionAi = async (kind: "explain" | "summarize" | "solve" | "flashcards") => {
+    if (!editor || !bubble || rewriting) return;
+    const selected = bubble.text.trim();
+    if (!selected) return;
+    setRewriting(true);
+    const { to } = editor.state.selection;
+    const before = content;
+    try {
+      if (kind === "flashcards") {
+        const topics = extractTopics(selected, 2);
+        const front = topics[0] ? `What is ${topics[0]}?` : `Key takeaway: ${selected.slice(0, 60)}…`;
+        await flashcardsRepo.add({ front, back: selected.slice(0, 260), noteId: note.id, due: Date.now() });
+        setBubble(null);
+        strobiSay(`Saved flashcard for "${topics[0] ?? "selection"}"`, "tip");
+        return;
+      }
+      if (kind === "solve") {
+        const solved = await solveNaturalMathPrompt(selected);
+        if (!solved) {
+          strobiSay("No math expression detected in selection.", "error");
+          return;
+        }
+        editor.chain().focus().insertContentAt(to, `\n\n${solved}\n`).run();
+        setBubble(null);
+        strobiSay("Math solved inline", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
+        return;
+      }
+      if (kind === "summarize") {
+        const out = selected.length >= 60 ? await summarizeWithLocalAi(selected) : await askAI(`Summarize concisely:\n\n${selected}`);
+        if (out.trim()) {
+          editor.chain().focus().insertContentAt(to, `\n\n> **Summary:** ${out.trim()}\n`).run();
+          setBubble(null);
+          strobiSay("Summary inserted below selection", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
+        }
+        return;
+      }
+      const explained = await askAI(`Explain this simply in plain language:\n\n${selected}`, "Explain clearly in simple language.");
+      if (explained.trim()) {
+        editor.chain().focus().insertContentAt(to, `\n\n> **Simple explanation:** ${explained.trim()}\n`).run();
+        setBubble(null);
+        strobiSay("Explanation inserted below selection", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
+      }
+    } catch {
+      strobiSay("Could not run AI action on selection.", "error");
+    } finally {
+      setRewriting(false);
+    }
   };
 
   const applySelectionLink = () => {
@@ -995,9 +1045,9 @@ export function NoteEditor({
         {mode === "rich" && editor && bubble && (
           <div
             style={{ top: bubble.top, left: bubble.left, transform: "translateX(-50%)" }}
-            className="animate-in fade-in zoom-in-95 duration-150 absolute z-30 flex items-center gap-1 rounded-full border border-border-strong bg-surface-inverse px-2 py-1 text-on-inverse shadow-lg"
+            className="animate-in fade-in zoom-in-95 duration-150 absolute z-30 flex max-w-[92vw] flex-wrap items-center gap-1 rounded-2xl sm:rounded-full border border-border-strong bg-surface-inverse px-2 py-1 text-on-inverse shadow-lg"
             role="toolbar"
-            aria-label="Selection formatting"
+            aria-label="Selection formatting and AI actions"
           >
             <button
               type="button"
@@ -1030,7 +1080,39 @@ export function NoteEditor({
               onMouseDown={(e) => { e.preventDefault(); void rewriteSelection(); }}
               className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-extrabold text-on-primary hover:opacity-90 disabled:opacity-50"
             >
-              <Sparkle size={12} weight="fill" /> {rewriting ? "Rewriting..." : "AI Rewrite"}
+              <Sparkle size={12} weight="fill" /> {rewriting ? "Working…" : "Rewrite"}
+            </button>
+            <button
+              type="button"
+              disabled={rewriting}
+              onMouseDown={(e) => { e.preventDefault(); void runSelectionAi("explain"); }}
+              className="rounded-full px-2 py-1 text-[11px] font-bold hover:bg-surface/15 disabled:opacity-50"
+            >
+              Explain
+            </button>
+            <button
+              type="button"
+              disabled={rewriting}
+              onMouseDown={(e) => { e.preventDefault(); void runSelectionAi("summarize"); }}
+              className="rounded-full px-2 py-1 text-[11px] font-bold hover:bg-surface/15 disabled:opacity-50"
+            >
+              Summarize
+            </button>
+            <button
+              type="button"
+              disabled={rewriting}
+              onMouseDown={(e) => { e.preventDefault(); void runSelectionAi("solve"); }}
+              className="rounded-full px-2 py-1 text-[11px] font-bold hover:bg-surface/15 disabled:opacity-50"
+            >
+              Solve
+            </button>
+            <button
+              type="button"
+              disabled={rewriting}
+              onMouseDown={(e) => { e.preventDefault(); void runSelectionAi("flashcards"); }}
+              className="rounded-full px-2 py-1 text-[11px] font-bold hover:bg-surface/15 disabled:opacity-50"
+            >
+              + Card
             </button>
           </div>
         )}

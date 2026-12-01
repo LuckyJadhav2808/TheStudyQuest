@@ -61,7 +61,7 @@ async function buildTransformerReply(
       onProgress
     );
     const refs = noteHits.length
-      ? `\n\n**From your notes:** ${noteHits.map((h) => `_${h.title}_`).join(", ")}`
+      ? `\n\n**From your notes:** ${noteHits.map((h) => `[${h.title}](#peek-note-${h.noteId})`).join(", ")}`
       : wiki
         ? `\n\n**Reference:** [${wiki.title}](${wiki.url})`
         : "";

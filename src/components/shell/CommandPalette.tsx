@@ -27,6 +27,16 @@ export function CommandPalette() {
           <Command.Item className={item} onSelect={run(() => set({ quickAdd: "note" }))}>New note</Command.Item>
           <Command.Item className={item} onSelect={run(() => set({ quickAdd: "habit" }))}>New habit</Command.Item>
           <Command.Item className={item} onSelect={run(() => set({ quickAdd: "exam" }))}>Add exam</Command.Item>
+          <Command.Item className={item} onSelect={run(() => set({ studyLogOpen: true }))}>Today&apos;s Study Log</Command.Item>
+          <Command.Item
+            className={item}
+            onSelect={run(() => {
+              const latest = notes.filter((n) => !n.deletedAt).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+              set({ dockNoteId: useUI.getState().dockNoteId ? null : (latest?.id ?? null) });
+            })}
+          >
+            {useUI.getState().dockNoteId ? "Study Desk: Unpin side note" : "Study Desk: Pin latest note side-by-side"}
+          </Command.Item>
           <Command.Item className={item} onSelect={run(() => set({ shortcuts: true }))}>Keyboard shortcuts</Command.Item>
           <Command.Item className={item} onSelect={run(() => startDesktopTour(true))}>Take guided tour</Command.Item>
           <Command.Item className={item} onSelect={run(() => set({ changelog: true }))}>What is new</Command.Item>

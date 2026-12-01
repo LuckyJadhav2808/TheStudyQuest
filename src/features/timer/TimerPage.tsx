@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowsOut, BookmarkSimple, MagnifyingGlass, Pause, Play, ArrowCounterClockwise, ShieldCheck, ShieldWarning, X, CloudRain, Fire, Coffee, Waves, Tree, Wind, Broadcast, MusicNotes, SkipBack, SkipForward, Trash } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
+import { useUI } from "@/components/shell/ui-store";
 import { HeroCard } from "@/components/ui/design-primitives";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageFrame, ProgressBar, Segmented } from "@/components/ui/misc";
@@ -498,7 +499,25 @@ export function TimerPage() {
           <RadialTimer pct={t.pct} rem={t.rem} label={label} running={t.running} />
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center justify-center gap-2 shrink-0">
+          {t.subject.trim() && (
+            <button
+              type="button"
+              className="chip !min-h-[44px] sm:!min-h-8 text-[13px] font-bold"
+              onClick={async () => {
+                const sub = t.subject.trim().toLowerCase();
+                const tasks = await db.tasks.toArray();
+                const match = tasks.find((row) => !row.deletedAt && row.title.trim().toLowerCase() === sub);
+                if (match) {
+                  useUI.getState().set({ peek: { kind: "task", id: match.id } });
+                } else {
+                  useUI.getState().set({ peek: { kind: "notes-query", query: t.subject.trim(), title: t.subject.trim() } });
+                }
+              }}
+            >
+              Peek: {t.subject.trim()}
+            </button>
+          )}
           <button
             className="btn btn-lime min-w-32 !min-h-11 py-2 font-bold shadow-xs hover:scale-105 active:scale-95 transition-transform duration-150 ease-out"
             onClick={t.running ? t.pause : t.start}

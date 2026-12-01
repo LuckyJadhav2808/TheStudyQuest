@@ -1,10 +1,10 @@
 "use client";
-import Link from "next/link";
 import { differenceInCalendarDays, parseISO } from "date-fns";
 import { useEffect, useMemo, useState } from "react";
 import { Plus, X } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
+import { useUI } from "@/components/shell/ui-store";
 import { EmptyState } from "@/components/ui/design-primitives";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageFrame, ProgressBar } from "@/components/ui/misc";
@@ -203,9 +203,13 @@ export function ExamsPage() {
                     {e.checklist.filter((c) => c.done).length}/{e.checklist.length} ready ({Math.round(cov * 100)}%)
                   </span>
                   <div className="flex items-center gap-3">
-                    <Link href="/notes" className="text-[13px] font-bold text-primary-text hover:underline">
+                    <button
+                      type="button"
+                      onClick={() => useUI.getState().set({ peek: { kind: "notes-query", query: e.title, title: e.title } })}
+                      className="text-[13px] font-bold text-primary-text hover:underline"
+                    >
                       Review notes
-                    </Link>
+                    </button>
                     <button
                       className="text-[13px] font-semibold text-muted hover:text-[var(--danger-text)]"
                       onClick={() => void deleteWithUndo(examsRepo, e.id, "exam")}

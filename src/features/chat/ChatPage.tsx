@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Microphone, PaperPlaneTilt, Plus, SpeakerHigh, Trash } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
+import { useUI } from "@/components/shell/ui-store";
 import { EmptyState, HeroCard } from "@/components/ui/design-primitives";
 import { PageFrame } from "@/components/ui/misc";
 import { Select } from "@/components/ui/fields";
@@ -73,7 +74,18 @@ export function ChatPage() {
       <div className="scroll-thin min-h-0 flex-1 space-y-3" aria-live="polite">
         {!cur && live === null && <EmptyState title="Ask me anything" hint={`Chatting as ${getPersona(persona).name}. Your threads stay on this device.`} mood="happy" ghostCount={2} ghostLabel="Prompt" />}
         {[...(cur?.messages ?? []), ...(live !== null ? [{ role: "assistant" as const, content: live || "...", at: 0 }] : [])].map((m, i) => (
-          <div key={i} className={`max-w-[92%] rounded-[24px] p-3 ${m.role === "user" ? "ml-auto bg-primary text-on-primary border border-border-strong/30" : "bg-surface border border-border-strong/20"}`}>
+          <div
+            key={i}
+            onClick={(ev) => {
+              const link = (ev.target as HTMLElement).closest("a");
+              const href = link?.getAttribute("href") ?? "";
+              if (href.startsWith("#peek-note-")) {
+                ev.preventDefault();
+                useUI.getState().set({ peek: { kind: "note", id: href.slice("#peek-note-".length) } });
+              }
+            }}
+            className={`max-w-[92%] rounded-[24px] p-3 ${m.role === "user" ? "ml-auto bg-primary text-on-primary border border-border-strong/30" : "bg-surface border border-border-strong/20"}`}
+          >
             {m.role === "user" ? <p className="whitespace-pre-wrap text-sm">{m.content}</p> : <MarkdownView source={m.content} className="!text-sm" />}
             {m.role === "assistant" && m.at > 0 && <button className="mt-1 text-xs text-muted" aria-label="Read aloud" onClick={() => speak(m.content)}><SpeakerHigh size={14} className="mr-1 inline" />Read aloud</button>}
           </div>

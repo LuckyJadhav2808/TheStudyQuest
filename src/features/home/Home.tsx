@@ -1,8 +1,9 @@
 "use client";
 import { format } from "date-fns";
-import { SlidersHorizontal } from "@phosphor-icons/react";
+import { CalendarCheck, SlidersHorizontal } from "@phosphor-icons/react";
 import { useState, useSyncExternalStore } from "react";
 import { Panels, type Panel } from "@/components/shell/Panels";
+import { useUI } from "@/components/shell/ui-store";
 import { Modal } from "@/components/ui/modal";
 import { PageFrame } from "@/components/ui/misc";
 import { updateSettings, useSettings } from "@/core/settings";
@@ -39,14 +40,24 @@ export function Home() {
       title="Today"
       subtitle={dateStr || "Make it count."}
       actions={
-        <button
-          type="button"
-          onClick={() => setPicker(true)}
-          className="chip !min-h-[44px] sm:!min-h-8 !px-3.5 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
-        >
-          <SlidersHorizontal size={14} weight="bold" />
-          <span>Widgets</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => useUI.getState().set({ studyLogOpen: true })}
+            className="chip !min-h-[44px] sm:!min-h-8 !px-3.5 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
+          >
+            <CalendarCheck size={14} weight="bold" />
+            <span>Study Log</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPicker(true)}
+            className="chip !min-h-[44px] sm:!min-h-8 !px-3.5 text-[13px] font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1.5"
+          >
+            <SlidersHorizontal size={14} weight="bold" />
+            <span>Widgets</span>
+          </button>
+        </div>
       }
     >
       <Panels className="sm:grid-cols-2 sm:grid-rows-3 lg:grid-cols-12 lg:grid-rows-6" panels={panels} />

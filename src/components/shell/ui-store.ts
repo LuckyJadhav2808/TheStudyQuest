@@ -3,6 +3,11 @@ import { create } from "zustand";
 
 export type QuickKind = "task" | "note" | "habit" | "exam";
 
+export type PeekTarget =
+  | { kind: "note"; id: string }
+  | { kind: "task"; id: string }
+  | { kind: "notes-query"; query: string; title: string };
+
 export interface PageHeaderInfo {
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
@@ -18,6 +23,9 @@ interface UIState {
   companion: boolean;
   online: boolean;
   pageHeader: PageHeaderInfo | null;
+  peek: PeekTarget | null;
+  dockNoteId: string | null;
+  studyLogOpen: boolean;
   set: (p: Partial<Omit<UIState, "set">>) => void;
 }
 export const useUI = create<UIState>((set) => ({
@@ -29,5 +37,8 @@ export const useUI = create<UIState>((set) => ({
   companion: false,
   online: true,
   pageHeader: null,
+  peek: null,
+  dockNoteId: null,
+  studyLogOpen: false,
   set: (p) => set(p),
 }));

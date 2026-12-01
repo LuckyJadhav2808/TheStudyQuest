@@ -34,6 +34,7 @@ export interface Buff extends Base { kind: string; expiresAt: number }
 export interface SkillRow { id: string; unlockedAt: number; createdAt: number; updatedAt: number }
 export interface TimetableBlock extends Base { day: number; start: string; end: string; title: string; room: string; professor: string; color: string }
 export interface Flashcard extends Base { front: string; back: string; noteId?: ID | null; due: number; fsrs?: Record<string, unknown> }
+export interface NoteEmbedding { id: ID; contentHash: string; title: string; excerpt: string; vector: number[]; updatedAt: number }
 export interface ScoreRow extends Base { game: string; score: number }
 export type ThemeName = "pastel" | "obsidian" | "system";
 export type SurfaceStyle = "classic" | "neumorphic";

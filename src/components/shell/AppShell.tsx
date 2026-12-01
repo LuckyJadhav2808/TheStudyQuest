@@ -11,6 +11,9 @@ import { Launcher } from "./Launcher";
 import { CommandPalette } from "./CommandPalette";
 import { QuickAdd } from "./QuickAdd";
 import { Changelog, Onboarding, Shortcuts } from "./Overlays";
+import { PeekDrawer } from "./PeekDrawer";
+import { StudyDeskDock } from "./StudyDeskDock";
+import { TodayStudyLog } from "./TodayStudyLog";
 import { Boot } from "./Boot";
 import { YtMusicHost } from "./YtMusicHost";
 
@@ -23,9 +26,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       {!isLogin && <Rail />}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {!isLogin && <Header />}
-        <main id="main" className={isLogin ? "min-h-0 flex-1 overflow-hidden" : "min-h-0 flex-1 overflow-hidden pb-[88px] sm:pb-0"}>
-          <div key={path} className="pop-in h-full">{children}</div>
-        </main>
+        <div className="flex min-h-0 min-w-0 flex-1">
+          <main id="main" className={isLogin ? "min-h-0 flex-1 overflow-hidden" : "min-h-0 flex-1 overflow-hidden pb-[88px] sm:pb-0"}>
+            <div key={path} className="pop-in h-full">{children}</div>
+          </main>
+          {!isLogin && <StudyDeskDock />}
+        </div>
       </div>
       {!isLogin && (
         <>
@@ -37,6 +43,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <QuickAdd />
           <Shortcuts />
           <Changelog />
+          <PeekDrawer />
+          <TodayStudyLog />
           <CompanionDrawer />
           <Onboarding />
           <YtMusicHost />
