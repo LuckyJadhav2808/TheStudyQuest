@@ -197,7 +197,7 @@ function LiquidGlassCard({
           <GlassFilter id={filterId} scale={DEFAULT_GLASS_FILTER_SCALE} />
         </>
       )}
-      <div className="relative z-10">{children}</div>
+      <div className="relative z-10 flex h-full flex-col justify-between">{children}</div>
     </Card>
   );
 }
@@ -1280,7 +1280,7 @@ export function NowPlaying({
 
   if (glassEffect) {
     return (
-      <div className="w-full" ref={rootRef} style={style}>
+      <div className="h-full w-full" ref={rootRef} style={style}>
         <LiquidGlassCard
           className={cn(FRAME, "bg-surface/70 text-fg", className)}
           glassEffect
