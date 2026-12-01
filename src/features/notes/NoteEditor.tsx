@@ -566,14 +566,18 @@ export function NoteEditor({
             </button>
           )}
           {!onBack && <span>Notes</span>}
-          <CaretRight size={11} className="shrink-0 opacity-60" />
-          <span className="truncate max-w-28">{folderName ?? "All notes"}</span>
+          {folderName && (
+            <>
+              <CaretRight size={11} className="shrink-0 opacity-60" />
+              <span className="truncate max-w-28">{folderName}</span>
+            </>
+          )}
           <CaretRight size={11} className="shrink-0 opacity-60" />
           <span className="truncate text-fg">{note.title || "Untitled note"}</span>
         </nav>
         {setDock && (
           <div className="hidden lg:flex items-center gap-1 shrink-0" role="group" aria-label="Side dock">
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted mr-1">Dock</span>
+            <span className="text-xs font-semibold text-muted mr-1">Dock</span>
             {(
               [
                 { id: "whiteboard", label: "Board" },
@@ -706,9 +710,9 @@ export function NoteEditor({
         </div>
       </div>
 
-      <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap sm:overflow-visible items-center justify-between gap-1.5 border-b border-line/40 pb-1.5 shrink-0">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-line/40 pb-1.5 shrink-0">
         {!locked && (
-          <div className="flex items-center gap-0.5 flex-nowrap sm:flex-wrap shrink-0 sm:shrink">
+          <div className="flex flex-wrap items-center gap-0.5">
             {mode === "rich" && editor && (
             <>
               {tb("Undo", <ArrowUUpLeft size={16} />, () => c?.undo().run())}
@@ -1190,11 +1194,11 @@ export function NoteEditor({
             {effectiveMode === "preview" && <MarkdownView source={content} />}
           </div>
 
-          {showQuizCard && (
+          {showQuizCard && words >= 15 && (
             <div className="rounded-2xl border border-line/40 bg-[var(--domain-notes-tint)]/45 p-3.5 text-ink shrink-0">
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--domain-notes-tint)] px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--domain-notes-text)]">
-                  <Sparkle size={12} weight="fill" /> Test yourself on this note
+                  Test yourself on this note
                 </span>
                 <div className="flex items-center gap-1">
                   {!locked && (
@@ -1234,7 +1238,7 @@ export function NoteEditor({
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted px-1 shrink-0">
         <span className="num">{words} words · ~{Math.max(1, Math.ceil(words / 200))} min read · autosaved locally</span>
-        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="flex max-w-full flex-wrap items-center gap-1.5">
           <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-[var(--domain-notes-text)]">
             <Sparkle size={12} weight="fill" /> AI:
           </span>
