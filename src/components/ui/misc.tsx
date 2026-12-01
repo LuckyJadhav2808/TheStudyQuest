@@ -132,7 +132,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={cn(
               "relative shrink-0 whitespace-nowrap rounded-full transition-colors cursor-pointer",
-              xs ? "px-2 py-0.5 text-[10px] font-extrabold" : "min-h-9 px-3.5 text-[13px] font-bold",
+              xs ? "min-h-9 sm:min-h-0 px-2.5 sm:px-2 py-1 sm:py-0.5 text-[12px] sm:text-[10px] font-extrabold" : "min-h-9 px-3.5 text-[13px] font-bold",
               active ? "text-on-inverse" : "text-ink-muted hover:text-fg",
               o.className
             )}

@@ -756,7 +756,7 @@ export function ReaderPage() {
         aria-label="Studio Tools"
         aria-hidden={!studioOpen}
         className={`fixed inset-y-0 right-0 z-50 flex w-[min(92vw,420px)] flex-col bg-canvas p-3 shadow-2xl border-l border-line transition-transform duration-200 ease-out ${
-          studioOpen ? "translate-x-0" : "translate-x-full pointer-events-none"
+          studioOpen ? "translate-x-0 visible" : "translate-x-full pointer-events-none invisible"
         }`}
       >
         <div className="mb-2 flex items-center justify-between px-1 shrink-0">

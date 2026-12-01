@@ -49,7 +49,7 @@ export function ChestTile() {
     <button
       onClick={() => void open()}
       disabled={!ready}
-      className={`inline-flex items-center gap-2 rounded-full border border-border-strong/30 bg-[var(--warning-tint)] px-3 py-1.5 text-left text-[var(--warning-text)] transition hover:brightness-95 disabled:opacity-60 ${
+      className={`inline-flex min-h-9 sm:min-h-0 items-center gap-2 rounded-full border border-border-strong/30 bg-[var(--warning-tint)] px-3 py-1.5 text-left text-[var(--warning-text)] transition hover:brightness-95 disabled:opacity-60 ${
         ready ? "ring-2 ring-primary/80 animate-pulse" : ""
       }`}
       aria-label="Daily treasure chest"
@@ -184,9 +184,9 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
           {/* Right: Clean duration switcher + Chest + Next exam link */}
           <div className="flex flex-col items-center sm:items-end justify-center gap-2.5 shrink-0 min-w-0 max-w-[230px]">
             <div className="inline-flex rounded-full border border-border-strong/50 bg-surface/85 p-0.5 shadow-2xs">
-              <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
-              <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
-              <button className={`rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
+              <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
+              <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
+              <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
             </div>
             {!hidden.includes("chest") && <ChestTile />}
             {!hidden.includes("exam") && <ExamTile />}
