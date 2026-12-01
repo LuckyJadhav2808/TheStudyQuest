@@ -1118,7 +1118,7 @@ export function NowPlaying({
   const body = (
     <>
       <style>{ROLL_KEYFRAMES}</style>
-      <div className={cn("flex items-center", compact ? "gap-3.5" : "gap-5")}>
+      <div className={cn("flex items-center", compact ? "gap-3" : "gap-5")}>
         <div className={cn("relative shrink-0", compact ? "size-16" : "@[22rem]/now-playing:size-32 size-28")}>
           <div
             className="size-full cursor-grab touch-none select-none rounded-full shadow-[0_6px_16px_-6px_rgba(0,0,0,0.45)] active:cursor-grabbing"
@@ -1170,9 +1170,42 @@ export function NowPlaying({
             </span>
           )}
         </div>
+
+        {compact && (
+          <div className="flex shrink-0 items-center gap-1 pt-4">
+            <button
+              aria-label="Previous track"
+              className={cn(ICON_BUTTON, "size-8")}
+              onClick={previous}
+              type="button"
+            >
+              <SkipBack className="size-4" fill="currentColor" />
+            </button>
+            <button
+              aria-label={playing ? "Pause" : "Play"}
+              className="inline-flex size-9 items-center justify-center rounded-full bg-primary text-on-primary transition-colors duration-150 hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+              onClick={togglePlay}
+              type="button"
+            >
+              {playing ? (
+                <Pause className="size-4" fill="currentColor" />
+              ) : (
+                <Play className="size-4 translate-x-px" fill="currentColor" />
+              )}
+            </button>
+            <button
+              aria-label="Next track"
+              className={cn(ICON_BUTTON, "size-8")}
+              onClick={next}
+              type="button"
+            >
+              <SkipForward className="size-4" fill="currentColor" />
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className={compact ? "mt-2" : "mt-5"}>
+      <div className={compact ? "mt-3" : "mt-5"}>
         <div
           aria-label="Seek"
           aria-valuemax={track.duration}
@@ -1208,39 +1241,38 @@ export function NowPlaying({
         </div>
       </div>
 
-      <div className={cn("flex items-center justify-center gap-3", compact ? "mt-1.5" : "mt-3")}>
-        <button
-          aria-label="Previous track"
-          className={cn(ICON_BUTTON, compact && "size-8")}
-          onClick={previous}
-          type="button"
-        >
-          <SkipBack className={compact ? "size-4" : "size-5"} fill="currentColor" />
-        </button>
-        <button
-          aria-label={playing ? "Pause" : "Play"}
-          className={cn(
-            "inline-flex items-center justify-center rounded-full bg-primary text-on-primary transition-colors duration-150 hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus",
-            compact ? "size-9" : "size-11"
-          )}
-          onClick={togglePlay}
-          type="button"
-        >
-          {playing ? (
-            <Pause className={compact ? "size-4" : "size-5"} fill="currentColor" />
-          ) : (
-            <Play className={cn(compact ? "size-4" : "size-5", "translate-x-px")} fill="currentColor" />
-          )}
-        </button>
-        <button
-          aria-label="Next track"
-          className={cn(ICON_BUTTON, compact && "size-8")}
-          onClick={next}
-          type="button"
-        >
-          <SkipForward className={compact ? "size-4" : "size-5"} fill="currentColor" />
-        </button>
-      </div>
+      {!compact && (
+        <div className="mt-3 flex items-center justify-center gap-3">
+          <button
+            aria-label="Previous track"
+            className={ICON_BUTTON}
+            onClick={previous}
+            type="button"
+          >
+            <SkipBack className="size-5" fill="currentColor" />
+          </button>
+          <button
+            aria-label={playing ? "Pause" : "Play"}
+            className="inline-flex size-11 items-center justify-center rounded-full bg-primary text-on-primary transition-colors duration-150 hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+            onClick={togglePlay}
+            type="button"
+          >
+            {playing ? (
+              <Pause className="size-5" fill="currentColor" />
+            ) : (
+              <Play className="size-5 translate-x-px" fill="currentColor" />
+            )}
+          </button>
+          <button
+            aria-label="Next track"
+            className={ICON_BUTTON}
+            onClick={next}
+            type="button"
+          >
+            <SkipForward className="size-5" fill="currentColor" />
+          </button>
+        </div>
+      )}
     </>
   );
 

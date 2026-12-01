@@ -167,7 +167,7 @@ export function HomeBanner({ subtitle }: { subtitle: string }) {
     <section
       aria-label="Today overview"
       data-day-phase={phase}
-      className="relative hidden sm:flex shrink-0 items-center justify-between gap-4 overflow-hidden rounded-[24px] border border-line px-5 py-3 shadow-2xs"
+      className="relative hidden sm:flex shrink-0 items-center justify-between gap-4 overflow-hidden rounded-[24px] border border-line px-5 py-3.5 shadow-2xs"
       style={{ backgroundImage: sky.gradient }}
     >
       {/* Concentric sky halo + layered clouds / stars + sun or cratered moon */}
