@@ -56,14 +56,26 @@ export const SpellcheckExtension = Extension.create({
         state: {
           init: (_cfg, state) => buildDecorations(state.doc, getCachedSpellchecker()),
           apply: (tr, old) => {
-            if (tr.docChanged || tr.getMeta(SPELLCHECK_META)) {
+            if (tr.getMeta(SPELLCHECK_META)) {
               return buildDecorations(tr.doc, getCachedSpellchecker());
+            }
+            if (tr.docChanged) {
+              return old.map(tr.mapping, tr.doc);
             }
             return old;
           },
         },
         view: (editorView) => {
           let active = true;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const scheduleRefresh = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              if (active && !editorView.isDestroyed) {
+                editorView.dispatch(editorView.state.tr.setMeta(SPELLCHECK_META, true));
+              }
+            }, 180);
+          };
           if (!getCachedSpellchecker()) {
             void getSpellchecker().then(() => {
               if (active && !editorView.isDestroyed) {
@@ -72,8 +84,14 @@ export const SpellcheckExtension = Extension.create({
             });
           }
           return {
+            update: (view, prevState) => {
+              if (view.state.doc !== prevState.doc && getCachedSpellchecker()) {
+                scheduleRefresh();
+              }
+            },
             destroy: () => {
               active = false;
+              clearTimeout(timer);
             },
           };
         },

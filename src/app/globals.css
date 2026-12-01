@@ -776,7 +776,7 @@
   .prose-sq .selectedCell { background: color-mix(in srgb, var(--primary) 26%, transparent); }
   .prose-sq img { display: block; max-width: 100%; height: auto; margin: 12px 0; border-radius: 16px; border: 1.5px solid color-mix(in srgb, var(--fg) 22%, transparent); }
   .tiptap img.ProseMirror-selectednode { outline: 3px solid var(--primary); }
-  .sq-spell-error { text-decoration: underline wavy var(--color-coral); text-underline-offset: 3px; cursor: pointer; }
+  .sq-spell-error { text-decoration: underline wavy var(--color-coral); text-underline-offset: 3px; text-decoration-thickness: 1.5px; text-decoration-skip-ink: none; cursor: pointer; }
   .prose-sq .callout { border-radius: 20px; padding: 12px 16px; border: var(--line-w) solid var(--line); margin: 0.8em 0; }
   .prose-sq .callout-title { font-weight: 800; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
   .prose-sq .callout-note { background: #e5efff; color: #0b0b0c; }

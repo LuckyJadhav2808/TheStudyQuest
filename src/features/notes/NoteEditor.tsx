@@ -42,7 +42,7 @@ import { createSlashCommandExtension } from "./SlashCommand";
 import { SmartAutocorrect } from "./SmartAutocorrect";
 import { Callout } from "./CalloutExtension";
 import { SPELLCHECK_META, SpellcheckExtension } from "./SpellcheckExtension";
-import { getCachedSpellchecker, ignoreSpellWord } from "@/lib/spellcheck";
+import { fixMarkdownSpelling, getCachedSpellchecker, ignoreSpellWord } from "@/lib/spellcheck";
 
 type Mode = "rich" | "source" | "preview";
 
@@ -787,6 +787,27 @@ export function NoteEditor({
             </select>
             <MagicWand size={13} className="pointer-events-none absolute right-2 text-violet" aria-hidden />
           </div>
+
+          {mode === "source" && (
+            <button
+              type="button"
+              onClick={async () => {
+                const before = content;
+                const { text, fixedCount } = await fixMarkdownSpelling(before);
+                if (fixedCount > 0) {
+                  setBoth(text);
+                  strobiSay(`Fixed ${fixedCount} spelling ${fixedCount === 1 ? "typo" : "typos"}`, "tip", {
+                    action: { label: "Undo", onClick: () => setBoth(before) },
+                  });
+                } else {
+                  strobiSay("No unambiguous typos found.", "tip");
+                }
+              }}
+              className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-bold text-fg hover:border-ink transition-colors"
+            >
+              Fix spelling
+            </button>
+          )}
         </div>
         )}
 
