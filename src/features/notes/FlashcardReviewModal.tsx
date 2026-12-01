@@ -91,7 +91,7 @@ export function FlashcardReviewModal({
             }}
             className="min-h-40 w-full cursor-grab active:cursor-grabbing rounded-2xl border-[1.5px] border-border-strong bg-surface p-5 text-left transition-shadow hover:bg-surface-2 select-none"
           >
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted">
+            <span className="text-xs font-semibold text-muted">
               {flipped ? "Answer" : "Prompt (tap to flip)"}
             </span>
             <p className="mt-2 text-base font-bold text-fg whitespace-pre-wrap">
@@ -106,7 +106,7 @@ export function FlashcardReviewModal({
                   key={g.id}
                   type="button"
                   onClick={() => void rate(g.id)}
-                  className={`flex flex-col items-center rounded-xl border border-line/40 px-2 py-2 text-xs font-extrabold transition hover:scale-[1.02] ${g.tone}`}
+                  className={`flex flex-col items-center rounded-xl border border-line/40 px-2 py-2 text-xs font-extrabold transition hover:brightness-95 active:scale-95 ${g.tone}`}
                 >
                   <span>{g.label}</span>
                   <span className="text-[10px] opacity-80 num">{intervals[g.id]}</span>

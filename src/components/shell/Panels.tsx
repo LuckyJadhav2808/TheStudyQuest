@@ -37,16 +37,19 @@ export function Panels({ panels, className, defaultId }: { panels: Panel[]; clas
     );
   }
   const cur = panels[Math.min(idx, panels.length - 1)];
+  const single = panels.length <= 1;
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
-      <div role="tablist" className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto rounded-t-[24px] bg-surface-2 px-3 pt-2">
-        {panels.map((p, i) => (
-          <NotchTab key={p.id} role="tab" active={i === idx} onClick={() => setIdx(i)}>{p.label}</NotchTab>
-        ))}
-      </div>
+      {!single && (
+        <div role="tablist" className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto rounded-t-[24px] bg-surface-2 px-3 pt-2">
+          {panels.map((p, i) => (
+            <NotchTab key={p.id} role="tab" active={i === idx} onClick={() => setIdx(i)}>{p.label}</NotchTab>
+          ))}
+        </div>
+      )}
       <motion.div
         key={cur.id}
-        className={cn(wrap, "min-h-0 flex-1 rounded-b-[28px] [&>[data-bento-card]]:rounded-t-none")}
+        className={cn(wrap, "min-h-0 flex-1", single ? "rounded-[28px]" : "rounded-b-[28px] [&>[data-bento-card]]:rounded-t-none")}
         initial={reduced ? false : { opacity: 0, y: 4 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.12, ease: "easeOut" }}

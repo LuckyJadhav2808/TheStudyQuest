@@ -157,7 +157,7 @@ export function MathModal({
         <div ref={hostRef} className="w-full" />
 
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-wider text-muted mb-1.5">
+          <p className="text-xs font-semibold text-muted mb-1.5">
             Tap symbols &amp; templates
           </p>
           <div className="flex flex-wrap gap-1.5">

@@ -279,7 +279,7 @@ export function NotesPage() {
                 onClick={() => setReviewOpen(true)}
                 className="btn btn-sm gap-1.5 whitespace-nowrap"
               >
-                <Cards size={14} weight="duotone" /> Flashcards (FSRS)
+                <Cards size={14} weight="duotone" /> Flashcards
               </button>
               <Segmented
                 size="xs"
@@ -299,7 +299,7 @@ export function NotesPage() {
           {filtered.length === 0 ? (
             <div ref={notesGridRef} className="rounded-2xl border border-line/40 bg-surface-2/50 p-6">
               <Empty
-                title="No notes match"
+                title={(notes ?? []).length === 0 ? "No notes yet" : "No notes match"}
                 hint="Create a new note or drop a .md file anywhere here."
                 action={<button className="btn btn-lime btn-sm !min-h-[44px] sm:!min-h-8" onClick={() => void create()}>New note</button>}
               />
@@ -521,7 +521,7 @@ export function NotesPage() {
             }
           }}
         >
-          <input name="name" className="input" placeholder="Folder name" autoFocus />
+          <input name="name" className="input" placeholder="Folder name" aria-label="Folder name" autoFocus />
           <button className="btn btn-lime" type="submit">
             Create
           </button>

@@ -604,7 +604,7 @@ export function NoteEditor({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0">
         <input
           readOnly={locked}
-          className="w-full sm:w-auto min-w-0 sm:flex-1 bg-transparent font-display text-xl sm:text-3xl font-extrabold tracking-tight text-fg outline-none placeholder:text-muted"
+          className="w-full sm:w-auto min-w-0 sm:flex-1 bg-transparent font-display text-xl sm:text-3xl font-extrabold tracking-tight text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus/40 rounded-lg placeholder:text-muted"
           aria-label="Note title"
           placeholder="Untitled note"
           defaultValue={note.title}
@@ -672,7 +672,8 @@ export function NoteEditor({
           {!locked && addingTag ? (
             <input
               autoFocus
-              className="w-28 rounded-full border border-border-strong bg-surface px-2.5 py-0.5 text-[13px] font-bold text-fg outline-none"
+              aria-label="New tag"
+              className="w-28 rounded-full border border-border-strong bg-surface px-2.5 py-0.5 text-[13px] font-bold text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
               placeholder="tag..."
               value={tagDraft}
               onChange={(e) => setTagDraft(e.target.value)}
@@ -765,7 +766,7 @@ export function NoteEditor({
             <select
               aria-label="AI actions"
               disabled={busy}
-              className="appearance-none rounded-full border border-line bg-surface py-1 pl-2.5 pr-7 text-xs font-bold text-fg hover:border-ink cursor-pointer outline-none"
+              className="appearance-none rounded-full border border-line bg-surface py-1 pl-2.5 pr-7 text-xs font-bold text-fg hover:border-ink cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-focus"
               value=""
               onChange={(e) => void ai(e.target.value as AiAction)}
             >
@@ -1045,7 +1046,7 @@ export function NoteEditor({
         {mode === "rich" && editor && bubble && (
           <div
             style={{ top: bubble.top, left: bubble.left, transform: "translateX(-50%)" }}
-            className="animate-in fade-in zoom-in-95 duration-150 absolute z-30 flex max-w-[92vw] flex-wrap items-center gap-1 rounded-2xl sm:rounded-full border border-border-strong bg-surface-inverse px-2 py-1 text-on-inverse shadow-lg"
+            className="animate-in fade-in zoom-in-95 duration-150 motion-reduce:animate-none absolute z-30 flex max-w-[92vw] flex-wrap items-center gap-1 rounded-2xl sm:rounded-full border border-border-strong bg-surface-inverse px-2 py-1 text-on-inverse shadow-lg"
             role="toolbar"
             aria-label="Selection formatting and AI actions"
           >
@@ -1178,7 +1179,7 @@ export function NoteEditor({
                 ref={src}
                 aria-label="Markdown source"
                 spellCheck={false}
-                className="min-h-[240px] h-full w-full resize-none bg-transparent font-mono text-sm outline-none"
+                className="min-h-[240px] h-full w-full resize-none bg-transparent font-mono text-sm outline-none focus-visible:ring-2 focus-visible:ring-focus/30 rounded-lg"
                 value={content}
                 onChange={(e) => {
                   setContent(e.target.value);
