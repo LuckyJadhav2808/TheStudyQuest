@@ -59,11 +59,11 @@ export function ChatPage() {
     <BentoCard
       title="Threads"
       action={<button className="btn btn-sm btn-icon" aria-label="New chat" onClick={() => { setId(null); setErr(null); }}><Plus size={16} weight="bold" /></button>}
-      className="h-full surface-inverse"
+      className="h-full"
       bodyClassName="gap-2"
     >
       <Select value={persona} onChange={setPersona} options={PERSONAS.map((p) => ({ value: p.id, label: p.name }))} />
-      <p className="text-xs text-muted">{getPersona(persona).blurb}</p>
+      <p className="text-[13px] text-muted">{getPersona(persona).blurb}</p>
       <div className="scroll-thin min-h-0 flex-1 space-y-1">
         {threads.sort((a, b) => b.updatedAt - a.updatedAt).map((t) => <div key={t.id} className={`flex items-center rounded-full ${t.id === id ? "bg-primary text-on-primary" : "hover:bg-soft"}`}><button className="min-h-10 flex-1 truncate px-3 text-left text-sm font-bold" onClick={() => { setId(t.id); setPersona(t.persona); }}>{t.title}</button><button className="px-2" aria-label="Delete thread" onClick={() => { if (id === t.id) setId(null); void deleteWithUndo(chatRepo, t.id, "thread"); }}><Trash size={14} /></button></div>)}
       </div>
@@ -84,10 +84,10 @@ export function ChatPage() {
                 useUI.getState().set({ peek: { kind: "note", id: href.slice("#peek-note-".length) } });
               }
             }}
-            className={`max-w-[92%] rounded-[24px] p-3 ${m.role === "user" ? "ml-auto bg-primary text-on-primary border border-border-strong/30" : "bg-surface border border-border-strong/20"}`}
+            className={`max-w-[92%] rounded-[24px] p-3.5 ${m.role === "user" ? "ml-auto bg-primary text-on-primary" : "bg-surface border border-line/30"}`}
           >
             {m.role === "user" ? <p className="whitespace-pre-wrap text-sm">{m.content}</p> : <MarkdownView source={m.content} className="!text-sm" />}
-            {m.role === "assistant" && m.at > 0 && <button className="mt-1 text-xs text-muted" aria-label="Read aloud" onClick={() => speak(m.content)}><SpeakerHigh size={14} className="mr-1 inline" />Read aloud</button>}
+            {m.role === "assistant" && m.at > 0 && <button className="mt-1.5 text-[13px] text-muted hover:text-fg" aria-label="Read aloud" onClick={() => speak(m.content)}><SpeakerHigh size={14} className="mr-1 inline" />Read aloud</button>}
           </div>
         ))}
         {err && (

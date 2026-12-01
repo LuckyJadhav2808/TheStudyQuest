@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import NumberFlow from "@number-flow/react";
-import { ArrowsIn, ArrowsOut, CloudArrowUp, Coins, Command, DotsNine, Fire, Lightning, Moon, PawPrint, Plus, Sun, WifiSlash, Question } from "@phosphor-icons/react";
+import { CloudArrowUp, Coins, Command, DotsNine, Fire, Lightning, Moon, PawPrint, Plus, Sun, WifiSlash } from "@phosphor-icons/react";
 import { useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
 import { syncWithCloud, useSyncQueue } from "@/lib/cloudSync";
@@ -24,24 +24,11 @@ export function Header() {
   const path = usePathname();
   const [mounted, setMounted] = useState(false);
   const [xpPulse, setXpPulse] = useState(false);
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const prevXp = useRef<number | null>(null);
 
   useEffect(() => {
     setMounted(true);
-    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    syncFs();
-    document.addEventListener("fullscreenchange", syncFs);
-    return () => document.removeEventListener("fullscreenchange", syncFs);
   }, []);
-
-  const toggleFullscreen = () => {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen().catch(() => undefined);
-    } else {
-      void document.documentElement.requestFullscreen?.().catch(() => undefined);
-    }
-  };
 
   useEffect(() => {
     if (prevXp.current !== null && g.xp > prevXp.current) {
@@ -214,24 +201,6 @@ export function Header() {
           onClick={() => ui.set({ palette: true })}
         >
           <Command size={20} weight="duotone" />
-        </button>
-
-        <button
-          className="btn btn-icon btn-ghost hidden border-0 sm:inline-flex hover:bg-soft"
-          aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-          title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-          onClick={toggleFullscreen}
-        >
-          {isFullscreen ? <ArrowsIn size={20} weight="duotone" /> : <ArrowsOut size={20} weight="duotone" />}
-        </button>
-
-        <button
-          className="btn btn-icon btn-ghost hidden border-0 lg:inline-flex hover:bg-soft"
-          aria-label="Keyboard shortcuts (?)"
-          title="Keyboard shortcuts (?)"
-          onClick={() => ui.set({ shortcuts: true })}
-        >
-          <Question size={20} weight="duotone" />
         </button>
 
         <button

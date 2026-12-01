@@ -38,6 +38,15 @@ export function CommandPalette() {
             {useUI.getState().dockNoteId ? "Study Desk: Unpin side note" : "Study Desk: Pin latest note side-by-side"}
           </Command.Item>
           <Command.Item className={item} onSelect={run(() => set({ shortcuts: true }))}>Keyboard shortcuts</Command.Item>
+          <Command.Item
+            className={item}
+            onSelect={run(() => {
+              if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+              else void document.documentElement.requestFullscreen?.().catch(() => undefined);
+            })}
+          >
+            Toggle fullscreen
+          </Command.Item>
           <Command.Item className={item} onSelect={run(() => startDesktopTour(true))}>Take guided tour</Command.Item>
           <Command.Item className={item} onSelect={run(() => set({ changelog: true }))}>What is new</Command.Item>
         </Command.Group>

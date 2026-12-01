@@ -230,7 +230,7 @@ export function ExamsPage() {
     <BentoCard
       title="Coverage checklists"
       subtitle="Linked to syllabus topics"
-      className="gap-2.5 h-full surface-inverse"
+      className="gap-2.5 h-full"
     >
       <ScrollArea className="flex-1 min-h-0 pr-1">
         <div className="space-y-3 pb-2">
