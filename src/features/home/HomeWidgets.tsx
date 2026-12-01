@@ -3,7 +3,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import NumberFlow from "@number-flow/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { ArrowUpRight, Cards, Check, Eye, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
+import { motion } from "motion/react";
+import { ArrowUpRight, Cards, CaretLeft, CaretRight, Check, Eye, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
 import { differenceInCalendarDays, parseISO, subDays, format } from "date-fns";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CurvedCorner } from "@/components/shapes";
@@ -22,7 +23,7 @@ import { updateSettings, useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
 import { strobiSay } from "@/features/strobi/toast";
 import { useRows } from "@/features/shared/hooks";
-import { RadialTimer } from "@/features/timer/RadialTimer";
+import { HourglassTimer } from "@/features/timer/HourglassTimer";
 import { useTimer } from "@/features/timer/useTimer";
 import { HABIT_ICONS } from "@/features/habits/HabitsPage";
 import { toggleHabit } from "@/features/habits/habitActions";
@@ -164,19 +165,14 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
     >
       <div className="flex h-full w-full flex-col justify-between gap-2">
         <div className="flex min-h-0 flex-1 flex-col items-center justify-around gap-3 sm:flex-row sm:justify-evenly">
-          {/* Left: Radial dial + Start button */}
-          <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 flex-1 w-full">
-            <div
-              style={{ containerType: "size" }}
-              className="flex h-full min-h-[100px] max-h-[156px] w-full items-center justify-center"
-            >
-              <RadialTimer
-                pct={t.pct}
-                rem={t.rem}
-                running={t.running}
-                label={t.kind === "focus" ? "Focus" : t.kind === "short" ? "Break" : "Long break"}
-              />
-            </div>
+          {/* Left: Animated Hourglass + Start button */}
+          <div className="flex h-full min-h-0 flex-col items-center justify-center gap-3 flex-1 w-full">
+            <HourglassTimer
+              pct={t.pct}
+              rem={t.rem}
+              running={t.running}
+              label={t.kind === "focus" ? "Focus" : t.kind === "short" ? "Break" : "Long break"}
+            />
             <button
               className="btn btn-lime px-6 py-1.5 text-sm font-bold shadow-sm transition-transform duration-150 ease-out hover:scale-105 active:scale-95 shrink-0"
               onClick={t.running ? t.pause : t.start}
@@ -525,12 +521,17 @@ export function LoFiCard() {
 export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
   const allNotes = useRows(notesRepo);
   const notes = useMemo(
-    () => [...(allNotes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8),
+    () => [...(allNotes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 10),
     [allNotes]
   );
+  const railRef = useRef<HTMLDivElement>(null);
   const cards = useRows(flashcardsRepo) ?? [];
   const now = useSyncExternalStore(emptySubscribe, getClientNow, () => 0);
   const dueCount = now > 0 ? cards.filter((c) => c.due <= now).length : 0;
+
+  const scrollBy = (dir: -1 | 1) => {
+    railRef.current?.scrollBy({ left: dir * 185, behavior: "smooth" });
+  };
 
   return (
     <BentoCard
@@ -545,6 +546,26 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
             >
               <Cards size={12} weight="duotone" /> <NumberFlow value={dueCount} /> due
             </Link>
+          )}
+          {notes.length > 2 && (
+            <div className="hidden sm:inline-flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => scrollBy(-1)}
+                aria-label="Scroll notes left"
+                className="grid size-7 place-items-center rounded-full bg-surface/80 text-muted hover:text-fg transition-colors"
+              >
+                <CaretLeft size={13} weight="bold" />
+              </button>
+              <button
+                type="button"
+                onClick={() => scrollBy(1)}
+                aria-label="Scroll notes right"
+                className="grid size-7 place-items-center rounded-full bg-surface/80 text-muted hover:text-fg transition-colors"
+              >
+                <CaretRight size={13} weight="bold" />
+              </button>
+            </div>
           )}
           {onPicker && (
             <button
@@ -570,13 +591,19 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
         </div>
       ) : (
         <div
+          ref={railRef}
           className="flex flex-1 min-h-0 items-stretch gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1"
           aria-label="Recent notes carousel"
         >
-          {notes.map((n) => (
-            <div
+          {notes.map((n, idx) => (
+            <motion.div
               key={n.id}
-              className="flex min-w-[195px] max-w-[220px] shrink-0 snap-start flex-col justify-between rounded-[18px] border border-line bg-surface p-3 shadow-2xs transition-colors hover:border-border-strong"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.22, delay: Math.min(idx * 0.04, 0.2) }}
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.985 }}
+              className="flex min-w-[162px] max-w-[178px] shrink-0 snap-start flex-col justify-between rounded-[18px] border border-line bg-surface p-2.5 shadow-2xs transition-colors hover:border-border-strong"
             >
               <div className="flex items-start justify-between gap-1.5">
                 <Link href={`/notes?id=${n.id}`} className="min-w-0 flex-1 group">
@@ -593,16 +620,16 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
                 </button>
               </div>
               <Link href={`/notes?id=${n.id}`} className="mt-1 flex-1 min-h-0">
-                <p className="line-clamp-2 text-[12px] leading-relaxed text-muted">
+                <p className="line-clamp-2 text-[12px] leading-snug text-muted">
                   {n.content.replace(/[#*>`-]/g, "").trim() || "Empty note"}
                 </p>
               </Link>
               {n.tags[0] && (
-                <span className="mt-1.5 self-start rounded-full bg-soft px-2 py-0.5 text-[11px] font-semibold text-muted">
+                <span className="mt-1 self-start rounded-full bg-soft px-2 py-0.5 text-[11px] font-semibold text-muted">
                   #{n.tags[0]}
                 </span>
               )}
-            </div>
+            </motion.div>
           ))}
         </div>
       )}

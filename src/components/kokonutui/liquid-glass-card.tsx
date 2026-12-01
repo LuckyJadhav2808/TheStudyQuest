@@ -673,7 +673,7 @@ function Tonearm({ down, compact = false }: { down: boolean; compact?: boolean }
       aria-hidden="true"
       className={cn(
         "pointer-events-none absolute w-auto origin-[77.5%_10%] transition-transform duration-500 ease-[cubic-bezier(0.77,0,0.175,1)] motion-reduce:transition-none",
-        compact ? "-top-0.5 -right-1.5 h-[76%]" : "-top-1 -right-4 h-[80%]"
+        compact ? "top-0.5 -right-1 h-[74%]" : "-top-1 -right-4 h-[80%]"
       )}
       style={{ transform: down ? "rotate(12deg)" : "rotate(-6deg)" }}
       viewBox="0 0 40 110"
@@ -1121,7 +1121,7 @@ export function NowPlaying({
   const body = (
     <>
       <style>{ROLL_KEYFRAMES}</style>
-      <div className={cn("flex items-center", compact ? "gap-4" : "gap-5")}>
+      <div className={cn("flex items-center", compact ? "gap-4 pt-1" : "gap-5")}>
         <div className={cn("relative shrink-0", compact ? "size-20" : "@[22rem]/now-playing:size-32 size-28")}>
           <div
             className="size-full cursor-grab touch-none select-none rounded-full shadow-[0_6px_16px_-6px_rgba(0,0,0,0.45)] active:cursor-grabbing"
