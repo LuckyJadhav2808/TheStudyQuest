@@ -11,6 +11,7 @@ import { BentoCard } from "@/components/shell/BentoCard";
 import { EmptyState, HeroCard } from "@/components/ui/design-primitives";
 import { StickerCard } from "@/components/shapes";
 import { CountUp, IconBadge, PageFrame, Skeleton } from "@/components/ui/misc";
+import { TickBarProgress } from "@/components/ui/StudyVisuals";
 import { Modal } from "@/components/ui/modal";
 import { Field } from "@/components/ui/fields";
 import { db } from "@/core/db";
@@ -18,7 +19,7 @@ import { emit } from "@/core/events";
 import { habitLogsRepo, habitsRepo } from "@/core/repos";
 import { deleteWithUndo, useRows } from "@/features/shared/hooks";
 import { todayKey } from "@/lib/utils";
-import { streaks } from "./habitUtils";
+import { habitStrength, streaks } from "./habitUtils";
 
 export const HABIT_ICONS: Record<string, Icon> = { Lightning, BookOpen, Barbell, Drop, Moon, Brain, Heart, Coffee, Sun, PersonSimpleRun };
 const COLORS = ["var(--primary)", "var(--domain-quests-fill)", "var(--domain-stats-fill)", "var(--domain-notes-tint)", "var(--domain-quests-tint)", "var(--domain-tools-fill)"];
@@ -93,12 +94,19 @@ export function HabitsPage() {
           const Ic = HABIT_ICONS[h.icon] ?? Lightning;
           const on = logs.some((l) => l.habitId === h.id && l.date === today);
           const st = streaks(logs, h.id, shield);
+          const strength = habitStrength(logs, h.id);
           const days = new Set(logs.filter((l) => l.habitId === h.id).map((l) => l.date));
           return (
             <div key={h.id} className="tile flex flex-col gap-3 border border-border-strong/20 bg-surface">
               <div className="flex items-center gap-3">
                 <IconBadge color={h.color}><Ic size={22} weight="duotone" /></IconBadge>
-                <div className="min-w-0 flex-1"><p className="truncate font-bold">{h.name}</p><p className="num flex items-center gap-1 text-[13px] text-muted"><Fire size={13} weight="fill" className="text-orange" />{st.current} now · best {st.best}</p></div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-bold">{h.name}</p>
+                  <p className="num flex flex-wrap items-center gap-1.5 text-[13px] text-muted">
+                    <span className="inline-flex items-center gap-1"><Fire size={13} weight="fill" className="text-orange" />{st.current} now · best {st.best}</span>
+                    <span className="rounded-full bg-soft px-2 py-0.5 text-[12px] font-bold text-fg">{strength}% strength</span>
+                  </p>
+                </div>
                 <button aria-label={on ? `Uncheck ${h.name}` : `Check ${h.name}`} aria-pressed={on} onClick={() => void toggle(h.id, h.name)} className={`grid size-11 place-items-center rounded-full border-[1.5px] border-border-strong transition-transform duration-150 active:scale-95 ${on ? "bg-primary text-on-primary" : "bg-surface"}`}><Check size={20} weight="bold" /></button>
               </div>
               <div className={showHeat ? "block" : "hidden sm:block"}>
@@ -121,13 +129,23 @@ export function HabitsPage() {
     </HeroCard>
   );
   const pctDone = habits.length ? Math.round((doneToday / habits.length) * 100) : 0;
+  const avgStrength = habits.length
+    ? Math.round(habits.reduce((acc, h) => acc + habitStrength(logs, h.id), 0) / habits.length)
+    : 0;
   const side = (
     <BentoCard title="Consistency" subtitle="Last 12 weeks, all habits" className="h-full" bodyClassName="justify-between gap-3">
       <div>
         <p className="text-[13px] font-bold text-muted">Today&apos;s rate</p>
         <p className="font-display num text-5xl font-extrabold leading-none mt-1"><CountUp value={pctDone} />%</p>
       </div>
-      <p className="text-[13px] text-muted">of today&apos;s habits complete. A streak shield from Alchemy forgives one missed day.</p>
+      <div className="space-y-1.5 border-t border-line/30 pt-3">
+        <div className="flex items-center justify-between text-[13px]">
+          <span className="font-bold text-muted">Avg habit strength</span>
+          <span className="num font-black">{avgStrength}%</span>
+        </div>
+        <TickBarProgress pct={avgStrength / 100} ticks={14} color="var(--domain-stats-fill)" />
+      </div>
+      <p className="text-[13px] text-muted">Missing a single day only nudges your strength score gently—no zero-reset burnout.</p>
       <div className="border-t border-line/30 pt-3">
         <Heat days={new Set(logs.map((l) => l.date))} color="var(--domain-stats-fill)" />
       </div>
