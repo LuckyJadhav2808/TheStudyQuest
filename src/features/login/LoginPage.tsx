@@ -5,6 +5,7 @@ import Balancer from "react-wrap-balancer";
 import { Eye, EyeSlash, Sparkle } from "@phosphor-icons/react";
 import { Segmented } from "@/components/ui/misc";
 import { Field, Select } from "@/components/ui/fields";
+import { HorizonDotGlow } from "@/components/ui/HorizonDotGlow";
 import { firebaseConfigured, emailSignIn, googleSignIn } from "@/core/firebase";
 import { db } from "@/core/db";
 import { ensureProfile, updateSettings } from "@/core/settings";
@@ -134,13 +135,14 @@ export function LoginPage() {
       ];
 
   return (
-    <div className="min-h-[100dvh] w-full bg-canvas text-fg flex flex-col">
-      <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-5 pt-5 pb-2">
+    <div className="relative min-h-[100dvh] w-full overflow-hidden bg-canvas text-fg flex flex-col">
+      <HorizonDotGlow obsidianOnly />
+      <header className="relative z-10 mx-auto flex w-full max-w-5xl items-center justify-between px-5 pt-5 pb-2">
         <span className="font-display text-xl font-extrabold tracking-tight text-fg">StudyQuest</span>
         <span className="text-[13px] font-medium text-muted">Offline-first study workspace</span>
       </header>
 
-      <main className="mx-auto grid w-full max-w-5xl flex-1 items-center gap-8 px-5 py-6 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12">
+      <main className="relative z-10 mx-auto grid w-full max-w-5xl flex-1 items-center gap-8 px-5 py-6 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12">
         {/* Left Editorial Stage */}
         <section className="flex flex-col items-start gap-5">
           <div className="inline-flex items-center gap-3 rounded-full bg-primary/25 pr-4 p-1.5">

@@ -339,6 +339,15 @@
   color-scheme: dark;
 }
 
+.sq-horizon-obsidian-only {
+  display: none;
+}
+
+[data-theme="obsidian"] .sq-horizon-obsidian-only,
+[data-theme="ink"] .sq-horizon-obsidian-only {
+  display: block;
+}
+
 /* ---------- Toggleable Neumorphic Surface Style (works on Light & Dark) ---------- */
 [data-surface="neumorphic"] {
   --bg: #efefe9;

@@ -8,6 +8,7 @@ import { useUI } from "@/components/shell/ui-store";
 import { HeroCard } from "@/components/ui/design-primitives";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { PageFrame, ProgressBar, Segmented } from "@/components/ui/misc";
+import { HorizonDotGlow } from "@/components/ui/HorizonDotGlow";
 import { Slider } from "@/components/ui/slider";
 import { db } from "@/core/db";
 import { useSettings } from "@/core/settings";
@@ -681,11 +682,12 @@ export function TimerPage() {
         ]}
       />
       {zen && (
-        <div className="fixed inset-0 z-[90] grid place-items-center bg-surface-inverse text-on-inverse" role="dialog" aria-label="Zen mode">
-          <button className="btn btn-icon absolute right-6 top-6 border-line text-on-inverse" aria-label="Exit zen mode" onClick={exitZen}>
+        <div className="fixed inset-0 z-[90] grid place-items-center overflow-hidden bg-surface-inverse text-on-inverse" role="dialog" aria-label="Zen mode">
+          <HorizonDotGlow obsidianOnly />
+          <button className="btn btn-icon absolute right-6 top-6 z-10 border-line text-on-inverse" aria-label="Exit zen mode" onClick={exitZen}>
             <X size={22} weight="bold" />
           </button>
-          <div className="flex flex-col items-center gap-5">
+          <div className="relative z-10 flex flex-col items-center gap-5">
             <div className="inline-flex items-center gap-2.5 rounded-full border border-line bg-soft px-4 py-1.5">
               <StrobiFace mood={companionMood} size={32} />
               <span className="text-sm font-extrabold">{companionLine}</span>

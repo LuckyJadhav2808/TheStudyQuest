@@ -14,6 +14,7 @@ import { Changelog, Onboarding, Shortcuts } from "./Overlays";
 import { PeekDrawer } from "./PeekDrawer";
 import { StudyDeskDock } from "./StudyDeskDock";
 import { TodayStudyLog } from "./TodayStudyLog";
+import { HorizonDotGlow } from "@/components/ui/HorizonDotGlow";
 import { Boot } from "./Boot";
 import { YtMusicHost } from "./YtMusicHost";
 
@@ -27,6 +28,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         className="pointer-events-none fixed inset-x-0 top-0 z-0 h-56"
         style={{ backgroundImage: "var(--atmosphere)" }}
       />
+      <HorizonDotGlow obsidianOnly />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-primary focus:px-4 focus:py-2 focus:text-on-primary">Skip to content</a>
       {!isLogin && <Rail />}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
