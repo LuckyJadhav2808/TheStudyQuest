@@ -31,8 +31,7 @@ export function TickBarProgress({
             key={i}
             className="h-5 flex-1 rounded-full transition-colors duration-150"
             style={{
-              backgroundColor: filled ? color : "var(--line)",
-              opacity: filled ? 1 : 0.45,
+              backgroundColor: filled ? color : "color-mix(in srgb, currentColor 20%, transparent)",
             }}
           />
         );
