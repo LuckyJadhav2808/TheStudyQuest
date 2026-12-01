@@ -49,7 +49,7 @@ export function ChestTile() {
     <button
       onClick={() => void open()}
       disabled={!ready}
-      className={`inline-flex min-h-9 sm:min-h-0 items-center gap-2 rounded-full border border-border-strong/30 bg-[var(--warning-tint)] px-3 py-1.5 text-left text-[var(--warning-text)] transition hover:brightness-95 disabled:opacity-60 ${
+      className={`inline-flex min-h-9 sm:min-h-0 items-center gap-2 rounded-full border border-[var(--warning-text)]/30 bg-[color-mix(in_srgb,var(--warning-tint)_88%,var(--surface))] px-3 py-1.5 text-left text-[var(--warning-text)] shadow-2xs transition hover:brightness-95 disabled:opacity-60 ${
         ready ? "ring-2 ring-primary/80 animate-pulse motion-reduce:animate-none" : ""
       }`}
       aria-label="Daily treasure chest"

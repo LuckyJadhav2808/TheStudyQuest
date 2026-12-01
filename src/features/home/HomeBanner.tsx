@@ -111,14 +111,14 @@ const DARK_SKY: Record<DayPhase, SkySpec> = {
   },
   evening: {
     greeting: "Good evening",
-    gradient: "linear-gradient(125deg, #11132b 0%, #1e1b4b 55%, #2a245c 100%)",
+    gradient: "linear-gradient(125deg, #0b1120 0%, #111c36 55%, #17254a 100%)",
     titleClass: "text-slate-50",
-    subClass: "text-indigo-200",
+    subClass: "text-sky-200",
     pillClass: "border-white/12 bg-white/8 text-slate-100 hover:bg-white/14",
     badgeBg: "bg-white/10",
     celestial: "sunset",
-    glowColor: "rgba(129, 140, 248, 0.22)",
-    cloudFill: "rgba(199, 210, 254, 0.12)",
+    glowColor: "rgba(96, 165, 250, 0.22)",
+    cloudFill: "rgba(191, 219, 254, 0.12)",
     showStars: true,
   },
   night: {
