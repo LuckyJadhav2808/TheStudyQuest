@@ -859,4 +859,33 @@
   @page { margin: 16mm; }
 }
 
+/* ---------- Theme-aware driver.js tour popovers ---------- */
+.driver-popover {
+  background-color: var(--surface) !important;
+  color: var(--fg) !important;
+  border: 1.5px solid var(--border-strong) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--shadow-hard) !important;
+}
+.driver-popover-title {
+  color: var(--fg) !important;
+  font-family: var(--font-display) !important;
+}
+.driver-popover-description,
+.driver-popover-progress-text {
+  color: var(--muted) !important;
+}
+.driver-popover-footer button {
+  background-color: var(--surface-2) !important;
+  color: var(--fg) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 999px !important;
+  text-shadow: none !important;
+}
+.driver-popover-footer button.driver-popover-next-btn {
+  background-color: var(--primary) !important;
+  color: var(--on-primary) !important;
+  border-color: transparent !important;
+}
+
 @page { @bottom-center { content: counter(page); } }

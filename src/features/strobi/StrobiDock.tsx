@@ -103,7 +103,7 @@ export function StrobiDock() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.85, y: 16 }}
               transition={bouncy}
-              className="fixed bottom-[104px] left-1/2 z-[80] flex w-56 -translate-x-1/2 flex-col gap-1 rounded-[28px] border-[1.5px] border-ink bg-white p-2 text-ink shadow-2xl sm:hidden"
+              className="fixed bottom-[104px] left-1/2 z-[80] flex w-56 -translate-x-1/2 flex-col gap-1 rounded-[28px] border-[1.5px] border-border-strong bg-surface p-2 text-fg shadow-2xl sm:hidden"
             >
               {fanItems.map((m) => (
                 <button key={m.l} role="menuitem" onClick={go(m.f)} className="flex min-h-11 items-center gap-3 rounded-full px-4 text-sm font-bold hover:bg-lime">
