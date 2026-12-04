@@ -2,7 +2,7 @@
 import { emit } from "@/core/events";
 import { flashcardsRepo, notesRepo } from "@/core/repos";
 import type { Note } from "@/core/types";
-import { summarizeWithLocalAi } from "@/lib/localAi";
+import { runLocalAi } from "@/lib/localAi";
 import { extractTopics } from "@/lib/localNlp";
 import { renderMarkdown, mdToText } from "@/lib/markdown";
 import { downloadBlob } from "@/lib/utils";
@@ -345,10 +345,16 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
 </html>`;
   downloadBlob(`${base}.html`, html, "text/html;charset=utf-8");
 }
-export type AiAction = "summary" | "flashcards" | "quiz" | "eli5" | "advanced" | "beautify";
+export type AiAction = "summary" | "short_notes" | "diagram" | "flashcards" | "quiz" | "eli5" | "advanced" | "beautify";
 export const AI_ACTIONS: { id: AiAction; label: string }[] = [
-  { id: "summary", label: "Summarise" }, { id: "flashcards", label: "Make flashcards" }, { id: "quiz", label: "5-question quiz" },
-  { id: "eli5", label: "Explain like I'm 5" }, { id: "advanced", label: "Advanced explanation" }, { id: "beautify", label: "Beautify formatting" },
+  { id: "summary", label: "Summarise" },
+  { id: "short_notes", label: "Short notes" },
+  { id: "diagram", label: "Make diagram" },
+  { id: "flashcards", label: "Make flashcards" },
+  { id: "quiz", label: "5-question quiz" },
+  { id: "eli5", label: "Explain like I'm 5" },
+  { id: "advanced", label: "Advanced explanation" },
+  { id: "beautify", label: "Beautify formatting" },
 ];
 function buildLocalCards(note: Note): { front: string; back: string }[] {
   const topics = extractTopics(`${note.title}. ${note.content}`, 8);
@@ -388,18 +394,34 @@ export async function runAiAction(
       return { content: beautifyLocally(note.content), message: "Formatting cleaned (Local)" };
     }
     case "summary": {
-      const local = await summarizeWithLocalAi(src, onProgress);
-      return { content: `${note.content}\n\n## Local AI summary\n\n${local}\n`, message: "Summary added (Local AI)" };
+      const local = await runLocalAi(src, "summarize", onProgress);
+      return { content: `${note.content}\n\n## AI summary\n\n${local}\n`, message: "Summary added" };
+    }
+    case "short_notes": {
+      const notes = await runLocalAi(src, "short_notes", onProgress);
+      return { content: `${note.content}\n\n## Short notes\n\n${notes}\n`, message: "Short notes added" };
+    }
+    case "diagram": {
+      const diagram = await runLocalAi(src, "diagram", onProgress);
+      return { content: `${note.content}\n\n## Concept diagram\n\n${diagram}\n`, message: "Mermaid diagram added" };
     }
     case "quiz": {
+      try {
+        const quizMd = await runLocalAi(src, "quiz", onProgress);
+        if (quizMd.trim()) {
+          return { content: `${note.content}\n\n## Quick quiz\n\n${quizMd}\n`, message: "Quiz generated" };
+        }
+      } catch {
+        /* fallback to deterministic local NLP */
+      }
       const cards = buildLocalCards(note);
       const qs = cards.map((c, i) => `${i + 1}. **${c.front}**`).join("\n");
       const ans = cards.map((c, i) => `${i + 1}. ${c.back}`).join("\n");
-      return { content: `${note.content}\n\n## Quick quiz (Local AI)\n\n${qs}\n\n### Answers\n\n${ans}\n`, message: "Quiz generated (Local NLP)" };
+      return { content: `${note.content}\n\n## Quick quiz (Local NLP)\n\n${qs}\n\n### Answers\n\n${ans}\n`, message: "Quiz generated (Local NLP)" };
     }
     case "eli5": {
-      const local = await summarizeWithLocalAi(src, onProgress);
-      return { content: `${note.content}\n\n## Explained simply (Local AI)\n\n${local}\n`, message: "Simple summary added (Local AI)" };
+      const local = await runLocalAi(src, "eli5", onProgress);
+      return { content: `${note.content}\n\n## Explained simply\n\n${local}\n`, message: "Simple explanation added" };
     }
     case "advanced": {
       const topics = extractTopics(src, 5);

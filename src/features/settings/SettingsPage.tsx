@@ -15,12 +15,12 @@ import { useUI } from "@/components/shell/ui-store";
 import { DEFAULT_FLAGS, useFlags, type FlagName } from "@/core/flags";
 import { updateSettings, useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
-import type { SurfaceStyle, ThemeName } from "@/core/types";
+import type { LocalAiTier, SurfaceStyle, ThemeName } from "@/core/types";
 import { strobiSay } from "@/features/strobi/toast";
 import { playSfx } from "@/lib/audio";
 import { switchSurfaceWithRipple, switchThemeWithRipple } from "@/lib/themeRipple";
 import { fetchCloudSession, syncWithCloud, type CloudUser } from "@/lib/cloudSync";
-import { isLocalAiCached, preloadLocalAi, verifyLocalAiCache } from "@/lib/localAi";
+import { hasWebGpuSupport, isLocalAiLoaded, preloadLocalAi, unloadLocalAi, verifyLocalAiCache } from "@/lib/localAi";
 import { startDesktopTour } from "@/lib/tour";
 import { SeededAvatar } from "@/components/illustrations/SeededAvatar";
 import { Illustration } from "@/components/illustrations/Illustration";
@@ -53,15 +53,29 @@ export function SettingsPage() {
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
   const [cloudConfigured, setCloudConfigured] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [modelCached, setModelCached] = useState<boolean | null>(null);
+  const [cacheMap, setCacheMap] = useState<Record<LocalAiTier, { cached: boolean; mb: number; fileCount: number }>>({
+    compact: { cached: false, mb: 0, fileCount: 0 },
+    high: { cached: false, mb: 0, fileCount: 0 },
+  });
+  const [ramLoaded, setRamLoaded] = useState<{ loaded: boolean; tier: LocalAiTier | null }>({ loaded: false, tier: null });
+  const [webgpuReady] = useState(() => (typeof navigator !== "undefined" ? hasWebGpuSupport() : false));
   const [dlBusy, setDlBusy] = useState(false);
   const [dlPct, setDlPct] = useState(0);
   const [dlStatus, setDlStatus] = useState("");
   const file = useRef<HTMLInputElement>(null);
 
+  const refreshAiStatus = async () => {
+    const [c, h] = await Promise.all([verifyLocalAiCache("compact"), verifyLocalAiCache("high")]);
+    setCacheMap({
+      compact: { cached: c.cached, mb: c.mb, fileCount: c.fileCount },
+      high: { cached: h.cached, mb: h.mb, fileCount: h.fileCount },
+    });
+    setRamLoaded(isLocalAiLoaded());
+  };
+
   useEffect(() => {
     void navigator.storage?.estimate?.().then((e) => setUsage({ used: e.usage ?? 0, quota: e.quota ?? 1 }));
-    void isLocalAiCached().then(setModelCached);
+    void refreshAiStatus();
     void fetchCloudSession().then((r) => {
       setCloudConfigured(r.configured);
       setCloudUser(r.user);
@@ -400,88 +414,147 @@ export function SettingsPage() {
               </div>
             )}
 
-            {tab === "ai" && (
-              <div className="flex max-w-xl flex-col gap-4 py-2">
-                <div className="flex items-center gap-3 rounded-2xl border border-line/40 bg-[var(--domain-notes-tint)]/50 p-4">
-                  <Illustration name="sparkles-ai" tone="notes" className="w-12 h-10" />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-sm font-extrabold">On-Device Transformer AI</p>
-                      <span
-                        className={`pill text-[11px] font-extrabold ${
-                          modelCached
-                            ? "bg-[var(--success-tint)] text-[var(--success-text)]"
-                            : "bg-[var(--warning-tint)] text-[var(--warning-text)]"
-                        }`}
-                      >
-                        {modelCached ? "Cached & Ready Offline" : "Not Downloaded Yet"}
-                      </span>
-                    </div>
-                    <p className="text-xs text-muted mt-1">
-                      Powered locally by Transformers.js (<code className="font-mono">LaMini-Flan-T5-77M</code>) and Compromise NLP inside a Web Worker. No API keys are needed and your notes never leave this device.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="tile flex flex-col gap-3 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-extrabold">Offline Model Cache</p>
-                      <p className="text-[11px] text-muted">
-                        Pre-download weights to <code className="font-mono">transformers-cache</code> for instant offline summaries.
+            {tab === "ai" && (() => {
+              const tier: LocalAiTier = s.localAiTier ?? "compact";
+              const tierCache = cacheMap[tier];
+              const isHigh = tier === "high";
+              return (
+                <div className="flex max-w-xl flex-col gap-4 py-2">
+                  <div className="flex items-center gap-3 rounded-2xl border border-line/40 bg-[var(--domain-notes-tint)]/50 p-4">
+                    <Illustration name="sparkles-ai" tone="notes" className="w-12 h-10 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-extrabold">On-Device Transformer AI</p>
+                        <span
+                          className={`pill text-[11px] font-extrabold ${
+                            tierCache.cached
+                              ? "bg-[var(--success-tint)] text-[var(--success-text)]"
+                              : "bg-[var(--warning-tint)] text-[var(--warning-text)]"
+                          }`}
+                        >
+                          {tierCache.cached ? `Cached (${tierCache.mb} MB)` : "Not Downloaded Yet"}
+                        </span>
+                        <span className="pill bg-surface/80 text-[11px] font-bold text-muted">
+                          {isHigh ? (webgpuReady ? "WebGPU Ready" : "WASM CPU Fallback") : "WASM Fast"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted mt-1">
+                        {isHigh ? (
+                          <>
+                            Running <code className="font-mono">Qwen2.5-0.5B-Instruct</code> (~500 MB download, ~1–1.5 GB RAM while active). Generates richer short notes, explanations, and Mermaid diagrams offline. Auto-unloads after 90s idle or 45s in background.
+                          </>
+                        ) : (
+                          <>
+                            Running <code className="font-mono">LaMini-Flan-T5-77M</code> (~100 MB, ~300 MB RAM). Instant offline summaries on any phone or laptop.
+                          </>
+                        )}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      disabled={dlBusy}
-                      onClick={async () => {
-                        setDlBusy(true);
-                        if (modelCached) {
-                          setDlStatus("Checking offline cache…");
-                          const info = await verifyLocalAiCache();
-                          if (info.cached) {
-                            setDlPct(100);
-                            setDlStatus(`Cached offline (${info.fileCount} files, ${info.mb} MB)`);
-                            setModelCached(true);
-                            strobiSay(`Verified offline cache (${info.mb} MB ready).`, "tip");
-                            setDlBusy(false);
-                            return;
-                          }
-                        }
-                        setDlPct(1);
-                        setDlStatus("Starting worker…");
-                        try {
-                          await preloadLocalAi((pct, status) => {
-                            setDlPct(pct);
-                            if (status) setDlStatus(status);
-                          });
-                          setDlPct(100);
-                          setDlStatus("Model ready");
-                          setModelCached(true);
-                          strobiSay("Local AI model cached and ready offline!", "tip");
-                        } catch (err) {
-                          setDlStatus("");
-                          strobiSay(err instanceof Error ? err.message : "Could not download local AI model.", "error");
-                        }
-                        setDlBusy(false);
-                      }}
-                      className="btn btn-lime btn-sm"
-                    >
-                      {dlBusy ? `Downloading… ${dlPct}%` : modelCached ? "Verify / Re-check Cache" : "Download Model Now"}
-                    </button>
                   </div>
-                  {(dlBusy || dlPct > 0) && (
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] font-bold text-muted">
-                        <span>{dlBusy ? (dlStatus || `Downloading local AI… ${dlPct}%`) : "Model ready"}</span>
-                        <span className="num">{dlPct}%</span>
+
+                  <div className="tile flex flex-col gap-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-extrabold">Local Model Tier</p>
+                        <p className="text-[11px] text-muted">Switch between lightweight speed and higher-quality structured notes &amp; diagrams.</p>
                       </div>
-                      <ProgressBar pct={Math.max(0.02, dlPct / 100)} />
+                      <Segmented<LocalAiTier>
+                        value={tier}
+                        className="flex-wrap justify-center rounded-2xl sm:flex-nowrap sm:rounded-full"
+                        onChange={(next) => {
+                          if (next === tier || dlBusy) return;
+                          unloadLocalAi();
+                          setRamLoaded({ loaded: false, tier: null });
+                          setDlPct(0);
+                          setDlStatus("");
+                          void updateSettings({ localAiTier: next });
+                          void refreshAiStatus();
+                        }}
+                        options={[
+                          { value: "compact", label: "Compact (~100 MB)" },
+                          { value: "high", label: "High · Qwen2.5 (~500 MB)" },
+                        ]}
+                      />
                     </div>
-                  )}
+                  </div>
+
+                  <div className="tile flex flex-col gap-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-extrabold">Offline Cache &amp; Memory</p>
+                        <p className="text-[11px] text-muted">
+                          {ramLoaded.loaded
+                            ? `Active in Worker RAM (${ramLoaded.tier === "high" ? "Qwen2.5-0.5B" : "LaMini-Flan-T5"})`
+                            : "Unloaded · 0 MB active RAM"}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {ramLoaded.loaded && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              unloadLocalAi();
+                              setRamLoaded({ loaded: false, tier: null });
+                              strobiSay("Unloaded local AI worker from RAM.", "tip");
+                            }}
+                            className="btn btn-sm text-xs"
+                          >
+                            Unload from RAM
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={dlBusy}
+                          onClick={async () => {
+                            setDlBusy(true);
+                            if (tierCache.cached) {
+                              setDlStatus("Checking offline cache…");
+                              const info = await verifyLocalAiCache(tier);
+                              if (info.cached) {
+                                setDlPct(100);
+                                setDlStatus(`Cached offline (${info.fileCount} files, ${info.mb} MB)`);
+                                await refreshAiStatus();
+                                strobiSay(`Verified ${tier} offline cache (${info.mb} MB ready).`, "tip");
+                                setDlBusy(false);
+                                return;
+                              }
+                            }
+                            setDlPct(1);
+                            setDlStatus(`Starting ${isHigh ? "Qwen2.5-0.5B" : "LaMini-Flan-T5"} worker…`);
+                            try {
+                              await preloadLocalAi((pct, status) => {
+                                setDlPct(pct);
+                                if (status) setDlStatus(status);
+                              }, tier);
+                              setDlPct(100);
+                              setDlStatus(`${isHigh ? "Qwen2.5-0.5B" : "LaMini-Flan-T5"} ready offline`);
+                              await refreshAiStatus();
+                              strobiSay(`${isHigh ? "High" : "Compact"} local AI cached and ready offline!`, "tip");
+                            } catch (err) {
+                              setDlStatus("");
+                              strobiSay(err instanceof Error ? err.message : "Could not download local AI model.", "error");
+                            }
+                            setDlBusy(false);
+                          }}
+                          className="btn btn-lime btn-sm"
+                        >
+                          {dlBusy ? `Downloading… ${dlPct}%` : tierCache.cached ? "Verify Cache" : isHigh ? "Download High Model (~500 MB)" : "Download Model Now"}
+                        </button>
+                      </div>
+                    </div>
+                    {(dlBusy || dlPct > 0) && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] font-bold text-muted">
+                          <span>{dlBusy ? (dlStatus || `Downloading local AI… ${dlPct}%`) : (dlStatus || "Model ready")}</span>
+                          <span className="num">{dlPct}%</span>
+                        </div>
+                        <ProgressBar pct={Math.max(0.02, dlPct / 100)} />
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {tab === "data" && (
               <div className="flex max-w-xl flex-col gap-4 py-2">

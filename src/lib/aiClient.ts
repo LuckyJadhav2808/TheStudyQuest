@@ -22,6 +22,9 @@ export function aiUsage(): { calls: number; chars: number } {
 
 function pickMode(prompt: string, system?: string): LocalAiMode {
   const combined = `${system ?? ""} ${prompt}`.toLowerCase();
+  if (/\b(mermaid|diagram|flowchart)\b/.test(combined)) return "diagram";
+  if (/\b(short notes|revision notes|cheat sheet)\b/.test(combined)) return "short_notes";
+  if (/\b(rewrite|rephrase|sharper)\b/.test(combined)) return "rewrite";
   if (/\b(eli5|like i'm five|simple|analogy|easy language|easy words|plain english|beginner|what is|what are|explain)\b/.test(combined)) return "eli5";
   if (/\b(quiz|question|test me)\b/.test(combined)) return "quiz";
   if (prompt.trim().length >= 160 && !prompt.trim().endsWith("?")) return "summarize";

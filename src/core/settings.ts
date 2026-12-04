@@ -29,6 +29,9 @@ export function useGame(): Gamification {
   return live ?? cachedGame ?? DEFAULT_GAME;
 }
 export const updateSettings = (p: Partial<Settings>) => settingsRepo.patch(p);
+export function getCachedLocalAiTier(): "compact" | "high" {
+  return cachedSettings?.localAiTier ?? "compact";
+}
 
 /** Creates the guest profile rows on first launch. */
 export async function ensureProfile(): Promise<void> {

@@ -38,8 +38,9 @@ export interface NoteEmbedding { id: ID; contentHash: string; title: string; exc
 export interface ScoreRow extends Base { game: string; score: number }
 export type ThemeName = "pastel" | "obsidian" | "system";
 export type SurfaceStyle = "classic" | "neumorphic";
+export type LocalAiTier = "compact" | "high";
 export interface Settings {
-  id: "main"; theme: ThemeName; surfaceStyle?: SurfaceStyle; name: string; avatarSeed: string; title: string; goal: string;
+  id: "main"; theme: ThemeName; surfaceStyle?: SurfaceStyle; localAiTier?: LocalAiTier; name: string; avatarSeed: string; title: string; goal: string;
   masterVolume: number; sfxVolume: number; musicVolume: number; muted: boolean;
   flags: Record<string, boolean>; hiddenWidgets: string[]; onboarded: boolean; profileCreated: boolean;
   notifications: boolean; lastChest: number; leetcodeUser: string; focusGoalMin: number; ownedBorders: string[];

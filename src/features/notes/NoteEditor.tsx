@@ -1257,6 +1257,16 @@ export function NoteEditor({
         </div>
       </div>
 
+      {busy && aiPct !== null && (
+        <div className="flex items-center gap-2 rounded-xl border border-line/40 bg-surface-2 px-3 py-1.5 text-[11px] font-bold text-muted shrink-0">
+          <span className="shrink-0">Local AI</span>
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-soft">
+            <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${Math.max(4, aiPct)}%` }} />
+          </div>
+          <span className="num shrink-0">{aiPct}%</span>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted px-1 shrink-0">
         <span className="num">{words} words · ~{Math.max(1, Math.ceil(words / 200))} min read · autosaved locally</span>
         <div className="flex max-w-full flex-wrap items-center gap-1.5">

@@ -1,20 +1,53 @@
 "use client";
-import type { LocalAiMode } from "./localAiWorker";
+import { getCachedLocalAiTier } from "@/core/settings";
+import { db } from "@/core/db";
+import type { LocalAiMode, LocalAiTier } from "./localAiWorker";
 
-export type { LocalAiMode };
+export type { LocalAiMode, LocalAiTier };
 
-const IDLE_UNLOAD_MS = 5 * 60 * 1000;
+const COMPACT_IDLE_MS = 5 * 60 * 1000;
+const HIGH_IDLE_MS = 90 * 1000;
+const HIDDEN_UNLOAD_MS = 45 * 1000;
+
 let worker: Worker | null = null;
+let loadedTier: LocalAiTier | null = null;
 let activeJobs = 0;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
+let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+let visBound = false;
 
-function getWorker(): Worker {
+function bindVisibilityUnload(): void {
+  if (visBound || typeof document === "undefined") return;
+  visBound = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      if (hiddenTimer) clearTimeout(hiddenTimer);
+      hiddenTimer = setTimeout(() => {
+        if (document.hidden && activeJobs === 0 && worker) {
+          unloadLocalAi();
+        }
+      }, HIDDEN_UNLOAD_MS);
+    } else if (hiddenTimer) {
+      clearTimeout(hiddenTimer);
+      hiddenTimer = undefined;
+    }
+  });
+}
+
+function getWorker(tier: LocalAiTier): Worker {
+  bindVisibilityUnload();
   if (idleTimer) {
     clearTimeout(idleTimer);
     idleTimer = undefined;
   }
+  if (worker && loadedTier && loadedTier !== tier) {
+    worker.terminate();
+    worker = null;
+    loadedTier = null;
+  }
   if (!worker) {
     worker = new Worker(new URL("./localAiWorker.ts", import.meta.url));
+    loadedTier = tier;
   }
   return worker;
 }
@@ -22,22 +55,60 @@ function getWorker(): Worker {
 function scheduleUnload(): void {
   if (activeJobs > 0) return;
   if (idleTimer) clearTimeout(idleTimer);
+  const delay = loadedTier === "high" ? HIGH_IDLE_MS : COMPACT_IDLE_MS;
   idleTimer = setTimeout(() => {
     if (activeJobs === 0 && worker) {
-      worker.terminate();
-      worker = null;
+      unloadLocalAi();
     }
-  }, IDLE_UNLOAD_MS);
+  }, delay);
 }
 
-/** Inspects CacheStorage ("transformers-cache") directly without re-downloading from HuggingFace. */
-export async function verifyLocalAiCache(): Promise<{ cached: boolean; fileCount: number; mb: number }> {
+/** Terminates the AI Web Worker immediately to free RAM/VRAM. */
+export function unloadLocalAi(): void {
+  if (idleTimer) {
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+  }
+  if (worker) {
+    worker.terminate();
+    worker = null;
+  }
+  loadedTier = null;
+}
+
+/** Reports whether a local AI model is currently resident in Worker RAM. */
+export function isLocalAiLoaded(): { loaded: boolean; tier: LocalAiTier | null } {
+  return { loaded: worker !== null, tier: loadedTier };
+}
+
+/** Returns whether WebGPU is available in this browser for accelerated inference. */
+export function hasWebGpuSupport(): boolean {
+  return typeof navigator !== "undefined" && "gpu" in navigator;
+}
+
+async function resolveActiveTier(explicit?: LocalAiTier): Promise<LocalAiTier> {
+  if (explicit) return explicit;
   try {
-    if (typeof caches === "undefined") return { cached: false, fileCount: 0, mb: 0 };
+    const row = await db.settings.get("main");
+    if (row?.localAiTier === "high" || row?.localAiTier === "compact") return row.localAiTier;
+  } catch {
+    /* ignore */
+  }
+  return getCachedLocalAiTier();
+}
+
+/** Inspects CacheStorage ("transformers-cache") directly per tier without re-downloading. */
+export async function verifyLocalAiCache(
+  tier?: LocalAiTier
+): Promise<{ cached: boolean; fileCount: number; mb: number; tier: LocalAiTier }> {
+  const targetTier = await resolveActiveTier(tier);
+  const re = targetTier === "high" ? /qwen2\.5|qwen2/i : /lamini|flan-t5|xenova/i;
+  try {
+    if (typeof caches === "undefined") return { cached: false, fileCount: 0, mb: 0, tier: targetTier };
     const cache = await caches.open("transformers-cache");
     const keys = await cache.keys();
-    const matched = keys.filter((req) => /lamini|flan-t5|distilbart|onnx|xenova/i.test(req.url));
-    if (matched.length === 0) return { cached: false, fileCount: 0, mb: 0 };
+    const matched = keys.filter((req) => re.test(req.url));
+    if (matched.length === 0) return { cached: false, fileCount: 0, mb: 0, tier: targetTier };
     let bytes = 0;
     for (const req of matched) {
       const res = await cache.match(req);
@@ -46,34 +117,47 @@ export async function verifyLocalAiCache(): Promise<{ cached: boolean; fileCount
       else if (res) bytes += (await res.clone().arrayBuffer()).byteLength;
     }
     const hasOnnx = matched.some((r) => /\.onnx/i.test(r.url));
-    return { cached: hasOnnx || matched.length >= 3, fileCount: matched.length, mb: Number((bytes / 1048576).toFixed(1)) };
+    return {
+      cached: hasOnnx || matched.length >= 3,
+      fileCount: matched.length,
+      mb: Number((bytes / 1048576).toFixed(1)),
+      tier: targetTier,
+    };
   } catch {
-    return { cached: false, fileCount: 0, mb: 0 };
+    return { cached: false, fileCount: 0, mb: 0, tier: targetTier };
   }
 }
 
-/** Checks CacheStorage ("transformers-cache") to see if the local model is cached offline. */
-export async function isLocalAiCached(): Promise<boolean> {
-  const info = await verifyLocalAiCache();
+/** Checks CacheStorage ("transformers-cache") to see if the selected tier is cached offline. */
+export async function isLocalAiCached(tier?: LocalAiTier): Promise<boolean> {
+  const info = await verifyLocalAiCache(tier);
   return info.cached;
 }
 
-/** Pre-downloads and warms up the quantized Transformer model in the Web Worker. */
-export async function preloadLocalAi(onProgress?: (pct: number, status?: string) => void): Promise<void> {
-  await summarizeWithLocalAi(
-    "StudyQuest runs quantized local AI models directly inside a browser Web Worker for private offline summarization.",
-    onProgress
+/** Pre-downloads and warms up the quantized Transformer model for the selected tier. */
+export async function preloadLocalAi(
+  onProgress?: (pct: number, status?: string) => void,
+  tier?: LocalAiTier
+): Promise<void> {
+  const targetTier = await resolveActiveTier(tier);
+  await runLocalAi(
+    "StudyQuest runs quantized local AI models directly inside a browser Web Worker for private offline study notes.",
+    "summarize",
+    onProgress,
+    targetTier
   );
 }
 
 /** Runs quantized in-browser Transformer inference inside a lazy, auto-unloading Web Worker. */
-export function runLocalAi(
+export async function runLocalAi(
   text: string,
   mode: LocalAiMode = "summarize",
-  onProgress?: (pct: number, status?: string) => void
+  onProgress?: (pct: number, status?: string) => void,
+  tier?: LocalAiTier
 ): Promise<string> {
+  const targetTier = await resolveActiveTier(tier);
   return new Promise((resolve, reject) => {
-    const w = getWorker();
+    const w = getWorker(targetTier);
     activeJobs += 1;
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const cleanup = () => {
@@ -85,8 +169,7 @@ export function runLocalAi(
     };
     const onErr = (ev: Event) => {
       cleanup();
-      worker?.terminate();
-      worker = null;
+      unloadLocalAi();
       const msg = ev instanceof ErrorEvent && ev.message ? ev.message : "Local AI worker failed to load";
       reject(new Error(msg));
     };
@@ -107,13 +190,14 @@ export function runLocalAi(
     w.addEventListener("message", handle);
     w.addEventListener("error", onErr);
     w.addEventListener("messageerror", onErr);
-    w.postMessage({ id, text, mode });
+    w.postMessage({ id, text, mode, tier: targetTier });
   });
 }
 
 export function summarizeWithLocalAi(
   text: string,
-  onProgress?: (pct: number, status?: string) => void
+  onProgress?: (pct: number, status?: string) => void,
+  tier?: LocalAiTier
 ): Promise<string> {
-  return runLocalAi(text, "summarize", onProgress);
+  return runLocalAi(text, "summarize", onProgress, tier);
 }
