@@ -29,9 +29,10 @@ interface LoadedModel {
 
 let modelPromise: Promise<LoadedModel> | null = null;
 let loadedTier: LocalAiTier | null = null;
+let webgpuDisabled = false;
 
 function pickDevice(tier: LocalAiTier): "webgpu" | "wasm" {
-  if (tier === "compact") return "wasm";
+  if (tier === "compact" || webgpuDisabled) return "wasm";
   if (typeof navigator !== "undefined" && "gpu" in navigator) return "webgpu";
   return "wasm";
 }
@@ -141,9 +142,11 @@ async function getModel(
       }
 
       // High tier: onnx-community/Qwen2.5-0.5B-Instruct (q4f16 on WebGPU -> q4 on WebGPU -> q4 on WASM)
+      // Use a generous timeout while downloading, then a tight 30s timeout once weights are fetched/cached
+      // so a stalled WebGPU shader compile falls back cleanly to WASM.
       const loadHigh = async (targetDevice: "webgpu" | "wasm", dtype: "q4f16" | "q4", allowRemote: boolean): Promise<LoadedModel> => {
         env.allowRemoteModels = allowRemote;
-        const timeoutMs = allowRemote ? 600000 : targetDevice === "webgpu" ? 25000 : 120000;
+        const timeoutMs = allowRemote && !cached ? 300000 : targetDevice === "webgpu" ? 30000 : 120000;
         const runner = (await withTimeout(
           pipeline("text-generation", "onnx-community/Qwen2.5-0.5B-Instruct", {
             device: targetDevice,
@@ -168,13 +171,9 @@ async function getModel(
           }
         }
         if (device === "webgpu") {
-          onProgress?.(65, "Switching to WebGPU q4 fallback…");
-          try {
-            return await loadHigh("webgpu", "q4", true);
-          } catch {
-            onProgress?.(70, "Switching to WASM runtime…");
-            return await loadHigh("wasm", "q4", true);
-          }
+          webgpuDisabled = true;
+          onProgress?.(70, "Switching to WASM runtime…");
+          return await loadHigh("wasm", "q4", !cached).catch(() => loadHigh("wasm", "q4", true));
         }
         return await loadHigh("wasm", "q4", true);
       } finally {
