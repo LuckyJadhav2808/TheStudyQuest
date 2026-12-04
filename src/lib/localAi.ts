@@ -102,7 +102,7 @@ export async function verifyLocalAiCache(
   tier?: LocalAiTier
 ): Promise<{ cached: boolean; fileCount: number; mb: number; tier: LocalAiTier }> {
   const targetTier = await resolveActiveTier(tier);
-  const re = targetTier === "high" ? /qwen2\.5|qwen2/i : /lamini|flan-t5|xenova/i;
+  const re = targetTier === "high" ? /gemma-3-270m/i : /smollm2-135m/i;
   try {
     if (typeof caches === "undefined") return { cached: false, fileCount: 0, mb: 0, tier: targetTier };
     const cache = await caches.open("transformers-cache");
@@ -118,7 +118,7 @@ export async function verifyLocalAiCache(
     }
     const hasOnnx = matched.some((r) => /\.onnx/i.test(r.url));
     return {
-      cached: hasOnnx || matched.length >= 3,
+      cached: hasOnnx,
       fileCount: matched.length,
       mb: Number((bytes / 1048576).toFixed(1)),
       tier: targetTier,
@@ -140,12 +140,7 @@ export async function preloadLocalAi(
   tier?: LocalAiTier
 ): Promise<void> {
   const targetTier = await resolveActiveTier(tier);
-  await runLocalAi(
-    "StudyQuest runs quantized local AI models directly inside a browser Web Worker for private offline study notes.",
-    "summarize",
-    onProgress,
-    targetTier
-  );
+  await runLocalAi("", "warmup", onProgress, targetTier);
 }
 
 /** Runs quantized in-browser Transformer inference inside a lazy, auto-unloading Web Worker. */

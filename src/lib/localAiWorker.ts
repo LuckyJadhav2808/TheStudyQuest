@@ -3,7 +3,7 @@ import { env, pipeline } from "@huggingface/transformers";
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
-export type LocalAiMode = "summarize" | "short_notes" | "qa" | "eli5" | "quiz" | "diagram" | "rewrite";
+export type LocalAiMode = "summarize" | "short_notes" | "qa" | "eli5" | "quiz" | "diagram" | "rewrite" | "warmup";
 export type LocalAiTier = "compact" | "high";
 
 interface ChatMsg {
@@ -11,20 +11,15 @@ interface ChatMsg {
   content: string;
 }
 
-type CompactRunner = (
-  text: string,
-  opts?: { max_new_tokens?: number; min_length?: number }
-) => Promise<Array<{ generated_text?: string; summary_text?: string }>>;
-
-type HighRunner = (
+type ChatRunner = (
   messages: ChatMsg[],
   opts?: { max_new_tokens?: number; return_full_text?: boolean; do_sample?: boolean }
 ) => Promise<Array<{ generated_text?: string | Array<{ role?: string; content?: string }> }>>;
 
 interface LoadedModel {
   tier: LocalAiTier;
-  runCompact?: CompactRunner;
-  runHigh?: HighRunner;
+  modelId: string;
+  run: ChatRunner;
 }
 
 let modelPromise: Promise<LoadedModel> | null = null;
@@ -38,7 +33,7 @@ function pickDevice(tier: LocalAiTier): "webgpu" | "wasm" {
 }
 
 function cacheRegexForTier(tier: LocalAiTier): RegExp {
-  return tier === "high" ? /qwen2\.5|qwen2/i : /lamini|flan-t5|xenova/i;
+  return tier === "high" ? /gemma-3-270m/i : /smollm2-135m/i;
 }
 
 async function hasOfflineCache(tier: LocalAiTier): Promise<boolean> {
@@ -81,7 +76,7 @@ async function getModel(
   if (!modelPromise) {
     const files = new Map<string, { loaded: number; total: number }>();
     const cached = await hasOfflineCache(tier);
-    const tierLabel = tier === "high" ? "Qwen2.5-0.5B" : "LaMini-Flan-T5";
+    const tierLabel = tier === "high" ? "Gemma-3-270M" : "SmolLM2-135M";
     let maxPct = cached ? 50 : 1;
     const emitPct = (pct: number, status?: string) => {
       maxPct = Math.max(maxPct, Math.min(99, pct));
@@ -121,16 +116,17 @@ async function getModel(
       const loadCompact = async (allowRemote: boolean): Promise<LoadedModel> => {
         env.allowRemoteModels = allowRemote;
         const compactCached = await hasOfflineCache("compact");
+        const timeoutMs = allowRemote && !compactCached ? 240000 : 120000;
         const runner = (await withTimeout(
-          pipeline("text2text-generation", "Xenova/LaMini-Flan-T5-77M", {
+          pipeline("text-generation", "HuggingFaceTB/SmolLM2-135M-Instruct", {
             device: "wasm",
+            dtype: "q8",
             progress_callback,
           }),
-          120000,
-          "Model initialization timed out"
-        )) as unknown as CompactRunner;
-        void compactCached;
-        return { tier: "compact", runCompact: runner };
+          timeoutMs,
+          "Compact model initialization timed out"
+        )) as unknown as ChatRunner;
+        return { tier: "compact", modelId: "SmolLM2-135M", run: runner };
       };
 
       if (tier === "compact") {
@@ -143,11 +139,10 @@ async function getModel(
         }
       }
 
-      // High tier: onnx-community/Qwen2.5-0.5B-Instruct (WebGPU q4f16 only).
-      // If WebGPU is unavailable or fails shader init, fall back to fast Compact (LaMini-Flan-T5-77M)
-      // rather than stalling for minutes on CPU/WASM.
+      // High tier: onnx-community/gemma-3-270m-it-ONNX (WebGPU q4f16).
+      // Falls back to Compact (SmolLM2-135M on WASM) when WebGPU is unavailable or fails init.
       if (device !== "webgpu") {
-        onProgress?.(60, "WebGPU unavailable — using fast Compact model…");
+        onProgress?.(60, "WebGPU unavailable — using fast SmolLM2-135M…");
         try {
           return await loadCompact(true);
         } finally {
@@ -159,15 +154,15 @@ async function getModel(
         env.allowRemoteModels = allowRemote;
         const timeoutMs = allowRemote && !cached ? 300000 : 25000;
         const runner = (await withTimeout(
-          pipeline("text-generation", "onnx-community/Qwen2.5-0.5B-Instruct", {
+          pipeline("text-generation", "onnx-community/gemma-3-270m-it-ONNX", {
             device: "webgpu",
             dtype,
             progress_callback,
           }),
           timeoutMs,
           "WebGPU initialization timed out"
-        )) as unknown as HighRunner;
-        return { tier: "high", runHigh: runner };
+        )) as unknown as ChatRunner;
+        return { tier: "high", modelId: "Gemma-3-270M", run: runner };
       };
 
       try {
@@ -181,7 +176,7 @@ async function getModel(
           }
         }
         webgpuDisabled = true;
-        onProgress?.(60, "WebGPU unavailable — switching to fast Compact model…");
+        onProgress?.(60, "WebGPU unavailable — switching to SmolLM2-135M…");
         return await loadCompact(true);
       } finally {
         env.allowRemoteModels = true;
@@ -233,28 +228,9 @@ function chunkText(input: string, maxChars: number): string[] {
   return chunks.slice(0, MAX_CHUNKS);
 }
 
-function formatCompactPrompt(text: string, mode: LocalAiMode): string {
-  const hasRef = text.includes("Context from user's notes:") || text.includes("Reference (");
-  if (mode === "qa") {
-    return hasRef
-      ? `Using the reference below, answer the question clearly and concisely:\n\n${text}`
-      : `Answer clearly and concisely:\n\n${text}`;
-  }
-  if (mode === "eli5") {
-    return hasRef
-      ? `Using the reference below, explain the concept in simple, easy-to-understand language for a student:\n\n${text}`
-      : `Explain this simply in plain language with a short analogy:\n\n${text}`;
-  }
-  if (mode === "short_notes") return `Write crisp bullet-point revision notes for:\n\n${text}`;
-  if (mode === "quiz") return `Write 3 short study quiz questions and answers for:\n\n${text}`;
-  if (mode === "rewrite") return `Rewrite clearly and concisely for studying:\n\n${text}`;
-  if (mode === "diagram") return `List the key steps or relationships as A -> B -> C:\n\n${text}`;
-  return `Summarize the following notes concisely:\n\n${text}`;
-}
-
-function buildHighMessages(text: string, mode: LocalAiMode): ChatMsg[] {
+function buildChatMessages(text: string, mode: LocalAiMode): ChatMsg[] {
   const sysBase = "You are StudyQuest's concise offline study assistant. Format output in clean Markdown without filler.";
-  const prompts: Record<LocalAiMode, string> = {
+  const prompts: Record<Exclude<LocalAiMode, "warmup">, string> = {
     summarize: "Summarize the following study material into 3–5 crisp Markdown bullet points with **bold** key terms.",
     short_notes: "Turn this into compact revision short notes: a short ### Key takeaways heading, concise bullet points, and **bold** terms.",
     eli5: "Explain this simply for a student in plain language, followed by a 1-sentence concrete analogy.",
@@ -265,14 +241,14 @@ function buildHighMessages(text: string, mode: LocalAiMode): ChatMsg[] {
     qa: "Answer the student's question clearly and concisely using Markdown bullets where helpful.",
   };
   return [
-    { role: "system", content: `${sysBase} ${prompts[mode]}` },
+    { role: "system", content: `${sysBase} ${prompts[mode === "warmup" ? "summarize" : mode]}` },
     { role: "user", content: text },
   ];
 }
 
-function cleanHighOutput(raw: string, mode: LocalAiMode): string {
-  let out = raw
-    .replace(/<\|im_end\|>|<\|endoftext\|>/g, "")
+function cleanOutput(raw: string, mode: LocalAiMode): string {
+  const out = raw
+    .replace(/<\|im_end\|>|<\|endoftext\|>|<end_of_turn>|<eos>/g, "")
     .trim();
 
   if (mode === "diagram") {
@@ -281,7 +257,6 @@ function cleanHighOutput(raw: string, mode: LocalAiMode): string {
     if (!/^(flowchart|graph|sequenceDiagram|stateDiagram|classDiagram|erDiagram)\b/i.test(body)) {
       body = `flowchart TD\n  A["Core Concept"] --> B["Key Mechanism"]\n  B --> C["Outcome"]`;
     }
-    // Quote unquoted node labels containing parentheses or brackets
     body = body.replace(/(\b[A-Za-z0-9_]+)\[([^"\]]+)\]/g, (_m, id: string, lbl: string) => `${id}["${lbl.replace(/"/g, "'")}"]`);
     return `\`\`\`mermaid\n${body}\n\`\`\``;
   }
@@ -289,10 +264,7 @@ function cleanHighOutput(raw: string, mode: LocalAiMode): string {
   return out;
 }
 
-const pickCompactText = (out: Array<{ generated_text?: string; summary_text?: string }>) =>
-  (out[0]?.generated_text ?? out[0]?.summary_text ?? "").trim();
-
-const pickHighText = (out: Array<{ generated_text?: string | Array<{ role?: string; content?: string }> }>) => {
+const pickChatText = (out: Array<{ generated_text?: string | Array<{ role?: string; content?: string }> }>) => {
   const val = out[0]?.generated_text;
   if (typeof val === "string") return val.trim();
   if (Array.isArray(val)) {
@@ -309,64 +281,31 @@ self.onmessage = async (event: MessageEvent<{ id: string; text: string; mode?: L
       self.postMessage({ id, type: "progress", progress: pct, status });
     });
 
-    if (loaded.tier === "high" && loaded.runHigh) {
-      const run = loaded.runHigh;
-      const chunks = chunkText(text, CHUNK_CHARS_HIGH);
-      if (chunks.length === 0) {
-        self.postMessage({ id, type: "done", summary: "" });
-        return;
-      }
-
-      if (mode !== "summarize" || chunks.length === 1) {
-        self.postMessage({ id, type: "progress", progress: 99, status: mode === "diagram" ? "Building diagram…" : "Generating with Qwen2.5…" });
-        const out = await run(buildHighMessages(chunks[0], mode), {
-          max_new_tokens: mode === "diagram" ? 240 : 340,
-          return_full_text: false,
-          do_sample: false,
-        });
-        self.postMessage({ id, type: "done", summary: cleanHighOutput(pickHighText(out), mode) });
-        return;
-      }
-
-      const partials: string[] = [];
-      for (let i = 0; i < chunks.length; i++) {
-        self.postMessage({
-          id,
-          type: "progress",
-          progress: Math.min(98, 90 + Math.round(((i + 1) / (chunks.length + 1)) * 9)),
-          status: `Summarizing section ${i + 1}/${chunks.length}…`,
-        });
-        const res = await run(buildHighMessages(chunks[i], "summarize"), {
-          max_new_tokens: 180,
-          return_full_text: false,
-          do_sample: false,
-        });
-        const part = cleanHighOutput(pickHighText(res), "summarize");
-        if (part) partials.push(part);
-      }
-
-      const combined = partials.join("\n");
-      self.postMessage({ id, type: "done", summary: combined });
+    if (mode === "warmup") {
+      self.postMessage({ id, type: "done", summary: "ready" });
       return;
     }
 
-    const run = loaded.runCompact!;
-    if (mode !== "summarize") {
-      self.postMessage({ id, type: "progress", progress: 99, status: "Thinking…" });
-      const out = await run(formatCompactPrompt(text.slice(0, CHUNK_CHARS_COMPACT), mode), { max_new_tokens: 160, min_length: 15 });
-      self.postMessage({ id, type: "done", summary: pickCompactText(out) });
-      return;
-    }
-
-    const chunks = chunkText(text, CHUNK_CHARS_COMPACT);
+    const maxChars = loaded.tier === "high" ? CHUNK_CHARS_HIGH : CHUNK_CHARS_COMPACT;
+    const chunks = chunkText(text, maxChars);
     if (chunks.length === 0) {
       self.postMessage({ id, type: "done", summary: "" });
       return;
     }
-    if (chunks.length === 1) {
-      self.postMessage({ id, type: "progress", progress: 99, status: "Summarizing…" });
-      const out = await run(formatCompactPrompt(chunks[0], "summarize"), { max_new_tokens: 130, min_length: 20 });
-      self.postMessage({ id, type: "done", summary: pickCompactText(out) });
+
+    if (mode !== "summarize" || chunks.length === 1) {
+      self.postMessage({
+        id,
+        type: "progress",
+        progress: 99,
+        status: mode === "diagram" ? "Building diagram…" : `Generating with ${loaded.modelId}…`,
+      });
+      const out = await loaded.run(buildChatMessages(chunks[0], mode), {
+        max_new_tokens: mode === "diagram" ? 200 : loaded.tier === "high" ? 260 : 180,
+        return_full_text: false,
+        do_sample: false,
+      });
+      self.postMessage({ id, type: "done", summary: cleanOutput(pickChatText(out), mode) });
       return;
     }
 
@@ -378,20 +317,16 @@ self.onmessage = async (event: MessageEvent<{ id: string; text: string; mode?: L
         progress: Math.min(98, 90 + Math.round(((i + 1) / (chunks.length + 1)) * 9)),
         status: `Summarizing section ${i + 1}/${chunks.length}…`,
       });
-      const res = await run(formatCompactPrompt(chunks[i], "summarize"), { max_new_tokens: 90, min_length: 15 });
-      const part = pickCompactText(res);
+      const res = await loaded.run(buildChatMessages(chunks[i], "summarize"), {
+        max_new_tokens: loaded.tier === "high" ? 160 : 120,
+        return_full_text: false,
+        do_sample: false,
+      });
+      const part = cleanOutput(pickChatText(res), "summarize");
       if (part) partials.push(part);
     }
 
-    const combined = partials.join(" ");
-    if (partials.length <= 1 || combined.length <= 420) {
-      self.postMessage({ id, type: "done", summary: combined });
-      return;
-    }
-
-    self.postMessage({ id, type: "progress", progress: 99, status: "Combining sections…" });
-    const merged = await run(formatCompactPrompt(combined.slice(0, CHUNK_CHARS_COMPACT), "summarize"), { max_new_tokens: 140, min_length: 20 });
-    self.postMessage({ id, type: "done", summary: pickCompactText(merged) || combined });
+    self.postMessage({ id, type: "done", summary: partials.join("\n") });
   } catch (err) {
     self.postMessage({
       id,
