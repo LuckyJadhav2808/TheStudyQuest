@@ -99,14 +99,22 @@ async function getModel(
         files.set(rec.file, { loaded: rec.loaded, total: rec.total });
         let loaded = 0;
         let total = 0;
-        for (const f of files.values()) {
-          loaded += f.loaded;
-          total += f.total;
+        let hasOnnxProgress = false;
+        for (const [name, f] of files.entries()) {
+          const isOnnx = /\.onnx/i.test(name);
+          if (isOnnx) hasOnnxProgress = true;
+          if (!hasOnnxProgress || isOnnx) {
+            loaded += f.loaded;
+            total += f.total;
+          }
         }
-        const pct = total > 0 ? Math.min(97, Math.max(2, Math.round((loaded / total) * 100))) : 2;
+        const rawPct = total > 0 ? Math.round((loaded / total) * 100) : 2;
+        const pct = hasOnnxProgress ? Math.min(97, Math.max(8, rawPct)) : Math.min(8, Math.max(2, rawPct));
         emitPct(pct, fileName ? `Downloading ${fileName}…` : `Downloading ${tierLabel}…`);
       } else if (typeof rec.progress === "number") {
-        emitPct(Math.min(97, Math.max(2, Math.round(rec.progress))), fileName ? `Downloading ${fileName}…` : undefined);
+        const isOnnx = Boolean(rec.file && /\.onnx/i.test(rec.file));
+        const pct = isOnnx ? Math.min(97, Math.max(8, Math.round(rec.progress))) : Math.min(8, Math.max(2, Math.round(rec.progress)));
+        emitPct(pct, fileName ? `Downloading ${fileName}…` : undefined);
       }
     };
 
