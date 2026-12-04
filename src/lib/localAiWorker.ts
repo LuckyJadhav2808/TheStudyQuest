@@ -13,7 +13,7 @@ interface ChatMsg {
 
 type ChatRunner = (
   messages: ChatMsg[],
-  opts?: { max_new_tokens?: number; return_full_text?: boolean; do_sample?: boolean }
+  opts?: { max_new_tokens?: number; return_full_text?: boolean; do_sample?: boolean; repetition_penalty?: number }
 ) => Promise<Array<{ generated_text?: string | Array<{ role?: string; content?: string }> }>>;
 
 interface LoadedModel {
@@ -200,7 +200,7 @@ async function getModel(
 
       const loadHigh = async (dtype: "q4f16" | "q4", allowRemote: boolean): Promise<LoadedModel> => {
         env.allowRemoteModels = allowRemote;
-        const stallMs = allowRemote && !cached ? 60000 : 25000;
+        const stallMs = cached ? 45000 : 60000;
         const runner = (await withActivityTimeout(
           (touch) => {
             touchTimeout = touch;
@@ -217,7 +217,7 @@ async function getModel(
       };
 
       try {
-        return await loadHigh("q4f16", !cached);
+        return await loadHigh("q4f16", true);
       } catch {
         try {
           return await loadHigh("q4", true);
@@ -280,7 +280,8 @@ function chunkText(input: string, maxChars: number): string[] {
 }
 
 function buildChatMessages(text: string, mode: LocalAiMode): ChatMsg[] {
-  const sysBase = "You are StudyQuest's concise offline study assistant. Format output in clean Markdown without filler.";
+  const sysBase =
+    "You are StudyQuest's concise offline study assistant. Return clean Markdown directly without wrapping code fences, --- dividers, or filler.";
   const prompts: Record<Exclude<LocalAiMode, "warmup">, string> = {
     summarize: "Summarize the following study material into 3–5 crisp Markdown bullet points with **bold** key terms.",
     short_notes: "Turn this into compact revision short notes: a short ### Key takeaways heading, concise bullet points, and **bold** terms.",
@@ -312,7 +313,14 @@ function cleanOutput(raw: string, mode: LocalAiMode): string {
     return `\`\`\`mermaid\n${body}\n\`\`\``;
   }
 
-  return out;
+  const fencedMd = /```(?:markdown|md)?\s*\n([\s\S]*?)(?:```|$)/i.exec(out);
+  const unwrapped = (fencedMd ? fencedMd[1] : out)
+    .replace(/^(?:---+\s*\n)+/, "")
+    .replace(/(?:\n---+)+\s*$/, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+
+  return unwrapped;
 }
 
 const pickChatText = (out: Array<{ generated_text?: string | Array<{ role?: string; content?: string }> }>) => {
@@ -355,6 +363,7 @@ self.onmessage = async (event: MessageEvent<{ id: string; text: string; mode?: L
         max_new_tokens: mode === "diagram" ? 200 : loaded.tier === "high" ? 260 : 180,
         return_full_text: false,
         do_sample: false,
+        repetition_penalty: 1.15,
       });
       self.postMessage({ id, type: "done", summary: cleanOutput(pickChatText(out), mode) });
       return;
@@ -372,6 +381,7 @@ self.onmessage = async (event: MessageEvent<{ id: string; text: string; mode?: L
         max_new_tokens: loaded.tier === "high" ? 160 : 120,
         return_full_text: false,
         do_sample: false,
+        repetition_penalty: 1.15,
       });
       const part = cleanOutput(pickChatText(res), "summarize");
       if (part) partials.push(part);
