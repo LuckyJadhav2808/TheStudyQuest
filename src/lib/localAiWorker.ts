@@ -81,17 +81,22 @@ async function getModel(
     const files = new Map<string, { loaded: number; total: number }>();
     const cached = await hasOfflineCache(tier);
     const tierLabel = tier === "high" ? "Qwen2.5-0.5B" : "LaMini-Flan-T5";
-    onProgress?.(cached ? 50 : 1, cached ? `Loading ${tierLabel} from offline cache…` : `Connecting to HuggingFace (${tierLabel})…`);
+    let maxPct = cached ? 50 : 1;
+    const emitPct = (pct: number, status?: string) => {
+      maxPct = Math.max(maxPct, Math.min(99, pct));
+      onProgress?.(maxPct, status);
+    };
+    emitPct(maxPct, cached ? `Loading ${tierLabel} from offline cache…` : `Connecting to HuggingFace (${tierLabel})…`);
 
     const progress_callback = (info: unknown) => {
       const rec = info as { status?: string; file?: string; progress?: number; loaded?: number; total?: number };
       const fileName = rec.file ? rec.file.split("/").pop() : undefined;
       if (rec.status === "initiate" || rec.status === "download") {
-        onProgress?.(Math.max(cached ? 55 : 2, files.size ? 5 : 2), fileName ? `Fetching ${fileName}…` : "Fetching model files…");
+        emitPct(cached ? 55 : 2, fileName ? `Fetching ${fileName}…` : "Fetching model files…");
         return;
       }
       if (rec.status === "ready") {
-        onProgress?.(98, `Warming up ${tierLabel}…`);
+        emitPct(98, `Warming up ${tierLabel}…`);
         return;
       }
       if (rec.file && typeof rec.loaded === "number" && typeof rec.total === "number" && rec.total > 0) {
@@ -103,9 +108,9 @@ async function getModel(
           total += f.total;
         }
         const pct = total > 0 ? Math.min(97, Math.max(2, Math.round((loaded / total) * 100))) : 2;
-        onProgress?.(pct, fileName ? `Downloading ${fileName}…` : `Downloading ${tierLabel}…`);
+        emitPct(pct, fileName ? `Downloading ${fileName}…` : `Downloading ${tierLabel}…`);
       } else if (typeof rec.progress === "number") {
-        onProgress?.(Math.min(97, Math.max(2, Math.round(rec.progress))), fileName ? `Downloading ${fileName}…` : undefined);
+        emitPct(Math.min(97, Math.max(2, Math.round(rec.progress))), fileName ? `Downloading ${fileName}…` : undefined);
       }
     };
 
@@ -138,13 +143,14 @@ async function getModel(
       // High tier: onnx-community/Qwen2.5-0.5B-Instruct (q4f16 on WebGPU -> q4 on WebGPU -> q4 on WASM)
       const loadHigh = async (targetDevice: "webgpu" | "wasm", dtype: "q4f16" | "q4", allowRemote: boolean): Promise<LoadedModel> => {
         env.allowRemoteModels = allowRemote;
+        const timeoutMs = allowRemote ? 600000 : targetDevice === "webgpu" ? 25000 : 120000;
         const runner = (await withTimeout(
           pipeline("text-generation", "onnx-community/Qwen2.5-0.5B-Instruct", {
             device: targetDevice,
             dtype,
             progress_callback,
           }),
-          targetDevice === "webgpu" ? 25000 : 180000,
+          timeoutMs,
           targetDevice === "webgpu" ? "WebGPU initialization timed out" : "High model initialization timed out"
         )) as unknown as HighRunner;
         return { tier: "high", runHigh: runner };
