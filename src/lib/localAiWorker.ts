@@ -48,21 +48,44 @@ async function hasOfflineCache(tier: LocalAiTier): Promise<boolean> {
   }
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+function withActivityTimeout<T>(
+  factory: (touch: () => void) => Promise<T>,
+  stallMs: number,
+  label: string
+): Promise<T> {
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(label)), ms);
-    promise.then(
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const reset = () => {
+      if (settled) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(label));
+      }, stallMs);
+    };
+    reset();
+    factory(reset).then(
       (v) => {
-        clearTimeout(t);
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
         resolve(v);
       },
       (e) => {
-        clearTimeout(t);
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
         reject(e);
       }
     );
   });
 }
+
+const WEIGHT_BYTES_THRESHOLD = 2 * 1024 * 1024;
+const isWeightFile = (name: string, totalBytes?: number): boolean =>
+  /\.onnx_data$/i.test(name) || (/\.onnx$/i.test(name) && (totalBytes === undefined || totalBytes >= WEIGHT_BYTES_THRESHOLD));
 
 async function getModel(
   tier: LocalAiTier,
@@ -78,6 +101,7 @@ async function getModel(
     const cached = await hasOfflineCache(tier);
     const tierLabel = tier === "high" ? "Gemma-3-270M" : "SmolLM2-135M";
     let maxPct = cached ? 50 : 1;
+    let touchTimeout: () => void = () => {};
     const emitPct = (pct: number, status?: string) => {
       maxPct = Math.max(maxPct, Math.min(99, pct));
       onProgress?.(maxPct, status);
@@ -85,6 +109,7 @@ async function getModel(
     emitPct(maxPct, cached ? `Loading ${tierLabel} from offline cache…` : `Connecting to HuggingFace (${tierLabel})…`);
 
     const progress_callback = (info: unknown) => {
+      touchTimeout();
       const rec = info as { status?: string; file?: string; progress?: number; loaded?: number; total?: number };
       const fileName = rec.file ? rec.file.split("/").pop() : undefined;
       if (rec.status === "initiate" || rec.status === "download") {
@@ -97,23 +122,35 @@ async function getModel(
       }
       if (rec.file && typeof rec.loaded === "number" && typeof rec.total === "number" && rec.total > 0) {
         files.set(rec.file, { loaded: rec.loaded, total: rec.total });
-        let loaded = 0;
-        let total = 0;
-        let hasOnnxProgress = false;
+        let weightLoaded = 0;
+        let weightTotal = 0;
+        let smallLoaded = 0;
+        let smallTotal = 0;
         for (const [name, f] of files.entries()) {
-          const isOnnx = /\.onnx/i.test(name);
-          if (isOnnx) hasOnnxProgress = true;
-          if (!hasOnnxProgress || isOnnx) {
-            loaded += f.loaded;
-            total += f.total;
+          if (isWeightFile(name, f.total)) {
+            weightLoaded += f.loaded;
+            weightTotal += f.total;
+          } else {
+            smallLoaded += f.loaded;
+            smallTotal += f.total;
           }
         }
-        const rawPct = total > 0 ? Math.round((loaded / total) * 100) : 2;
-        const pct = hasOnnxProgress ? Math.min(97, Math.max(8, rawPct)) : Math.min(8, Math.max(2, rawPct));
-        emitPct(pct, fileName ? `Downloading ${fileName}…` : `Downloading ${tierLabel}…`);
+        if (weightTotal > 0) {
+          const ratio = Math.min(1, weightLoaded / weightTotal);
+          const pct = Math.min(97, Math.max(5, Math.round(5 + ratio * 92)));
+          const mbDone = (weightLoaded / 1048576).toFixed(1);
+          const mbAll = (weightTotal / 1048576).toFixed(0);
+          emitPct(pct, `Downloading ${fileName ?? tierLabel} (${mbDone} / ${mbAll} MB)…`);
+        } else {
+          const ratio = smallTotal > 0 ? Math.min(1, smallLoaded / smallTotal) : 0;
+          const pct = Math.min(5, Math.max(2, Math.round(2 + ratio * 3)));
+          emitPct(pct, fileName ? `Fetching ${fileName}…` : `Fetching ${tierLabel}…`);
+        }
       } else if (typeof rec.progress === "number") {
-        const isOnnx = Boolean(rec.file && /\.onnx/i.test(rec.file));
-        const pct = isOnnx ? Math.min(97, Math.max(8, Math.round(rec.progress))) : Math.min(8, Math.max(2, Math.round(rec.progress)));
+        const isLarge = Boolean(rec.file && /\.onnx_data$/i.test(rec.file));
+        const pct = isLarge
+          ? Math.min(97, Math.max(5, Math.round(5 + (rec.progress / 100) * 92)))
+          : Math.min(5, Math.max(2, Math.round(2 + (rec.progress / 100) * 3)));
         emitPct(pct, fileName ? `Downloading ${fileName}…` : undefined);
       }
     };
@@ -124,15 +161,18 @@ async function getModel(
       const loadCompact = async (allowRemote: boolean): Promise<LoadedModel> => {
         env.allowRemoteModels = allowRemote;
         const compactCached = await hasOfflineCache("compact");
-        const timeoutMs = allowRemote && !compactCached ? 240000 : 120000;
-        const runner = (await withTimeout(
-          pipeline("text-generation", "HuggingFaceTB/SmolLM2-135M-Instruct", {
-            device: "wasm",
-            dtype: "q8",
-            progress_callback,
-          }),
-          timeoutMs,
-          "Compact model initialization timed out"
+        const stallMs = allowRemote && !compactCached ? 60000 : 45000;
+        const runner = (await withActivityTimeout(
+          (touch) => {
+            touchTimeout = touch;
+            return pipeline("text-generation", "HuggingFaceTB/SmolLM2-135M-Instruct", {
+              device: "wasm",
+              dtype: "q8",
+              progress_callback,
+            });
+          },
+          stallMs,
+          "Compact model download/init stalled"
         )) as unknown as ChatRunner;
         return { tier: "compact", modelId: "SmolLM2-135M", run: runner };
       };
@@ -147,10 +187,10 @@ async function getModel(
         }
       }
 
-      // High tier: onnx-community/gemma-3-270m-it-ONNX (WebGPU q4f16).
+      // High tier: onnx-community/gemma-3-270m-it-ONNX (WebGPU q4f16, then q4).
       // Falls back to Compact (SmolLM2-135M on WASM) when WebGPU is unavailable or fails init.
       if (device !== "webgpu") {
-        onProgress?.(60, "WebGPU unavailable — using fast SmolLM2-135M…");
+        onProgress?.(5, "WebGPU unavailable — using fast SmolLM2-135M…");
         try {
           return await loadCompact(true);
         } finally {
@@ -160,15 +200,18 @@ async function getModel(
 
       const loadHigh = async (dtype: "q4f16" | "q4", allowRemote: boolean): Promise<LoadedModel> => {
         env.allowRemoteModels = allowRemote;
-        const timeoutMs = allowRemote && !cached ? 300000 : 25000;
-        const runner = (await withTimeout(
-          pipeline("text-generation", "onnx-community/gemma-3-270m-it-ONNX", {
-            device: "webgpu",
-            dtype,
-            progress_callback,
-          }),
-          timeoutMs,
-          "WebGPU initialization timed out"
+        const stallMs = allowRemote && !cached ? 60000 : 25000;
+        const runner = (await withActivityTimeout(
+          (touch) => {
+            touchTimeout = touch;
+            return pipeline("text-generation", "onnx-community/gemma-3-270m-it-ONNX", {
+              device: "webgpu",
+              dtype,
+              progress_callback,
+            });
+          },
+          stallMs,
+          "WebGPU initialization stalled"
         )) as unknown as ChatRunner;
         return { tier: "high", modelId: "Gemma-3-270M", run: runner };
       };
@@ -176,15 +219,15 @@ async function getModel(
       try {
         return await loadHigh("q4f16", !cached);
       } catch {
-        if (cached) {
-          try {
-            return await loadHigh("q4f16", true);
-          } catch {
-            /* fall through */
-          }
+        try {
+          return await loadHigh("q4", true);
+        } catch {
+          /* fall through to SmolLM2-135M WASM */
         }
         webgpuDisabled = true;
-        onProgress?.(60, "WebGPU unavailable — switching to SmolLM2-135M…");
+        files.clear();
+        maxPct = 5;
+        onProgress?.(5, "WebGPU unavailable — switching to SmolLM2-135M…");
         return await loadCompact(true);
       } finally {
         env.allowRemoteModels = true;

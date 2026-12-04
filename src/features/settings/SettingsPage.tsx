@@ -441,11 +441,11 @@ export function SettingsPage() {
                       <p className="text-xs text-muted mt-1">
                         {isHigh ? (
                           <>
-                            Running <code className="font-mono">Qwen2.5-0.5B-Instruct</code> (~500 MB download, ~1–1.5 GB RAM on WebGPU). Automatically falls back to Compact on CPU-only devices for fast responses. Auto-unloads after 90s idle or 45s in background.
+                            Running <code className="font-mono">Gemma-3-270M</code> (~250 MB download, 100+ tok/s on WebGPU). Automatically falls back to <code className="font-mono">SmolLM2-135M</code> on CPU-only devices for fast responses. Auto-unloads after 90s idle or 45s in background.
                           </>
                         ) : (
                           <>
-                            Running <code className="font-mono">LaMini-Flan-T5-77M</code> (~100 MB, ~300 MB RAM). Instant offline summaries on any phone or laptop.
+                            Running <code className="font-mono">SmolLM2-135M-Instruct</code> (~140 MB, ~350 MB RAM). Clean Markdown short notes and summaries on any phone or CPU.
                           </>
                         )}
                       </p>
@@ -456,7 +456,7 @@ export function SettingsPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-xs font-extrabold">Local Model Tier</p>
-                        <p className="text-[11px] text-muted">Switch between lightweight speed and higher-quality structured notes &amp; diagrams.</p>
+                        <p className="text-[11px] text-muted">Switch between ultra-light CPU/WASM speed and fast WebGPU short notes &amp; diagrams.</p>
                       </div>
                       <Segmented<LocalAiTier>
                         value={tier}
@@ -471,8 +471,8 @@ export function SettingsPage() {
                           void refreshAiStatus();
                         }}
                         options={[
-                          { value: "compact", label: "Compact (~100 MB)" },
-                          { value: "high", label: "High · Qwen2.5 (~500 MB)" },
+                          { value: "compact", label: "Compact · SmolLM2 (~140 MB)" },
+                          { value: "high", label: "High · Gemma-3-270M (~250 MB)" },
                         ]}
                       />
                     </div>
@@ -484,7 +484,7 @@ export function SettingsPage() {
                         <p className="text-xs font-extrabold">Offline Cache &amp; Memory</p>
                         <p className="text-[11px] text-muted">
                           {ramLoaded.loaded
-                            ? `Active in Worker RAM (${ramLoaded.tier === "high" ? "Qwen2.5-0.5B" : "LaMini-Flan-T5"})`
+                            ? `Active in Worker RAM (${ramLoaded.tier === "high" ? "Gemma-3-270M" : "SmolLM2-135M"})`
                             : "Unloaded · 0 MB active RAM"}
                         </p>
                       </div>
@@ -520,14 +520,14 @@ export function SettingsPage() {
                               }
                             }
                             setDlPct(1);
-                            setDlStatus(`Starting ${isHigh ? "Qwen2.5-0.5B" : "LaMini-Flan-T5"} worker…`);
+                            setDlStatus(`Starting ${isHigh ? "Gemma-3-270M" : "SmolLM2-135M"} worker…`);
                             try {
                               await preloadLocalAi((pct, status) => {
                                 setDlPct(pct);
                                 if (status) setDlStatus(status);
                               }, tier);
                               setDlPct(100);
-                              setDlStatus(`${isHigh ? "Qwen2.5-0.5B" : "LaMini-Flan-T5"} ready offline`);
+                              setDlStatus(`${isHigh ? "Gemma-3-270M" : "SmolLM2-135M"} ready offline`);
                               await refreshAiStatus();
                               strobiSay(`${isHigh ? "High" : "Compact"} local AI cached and ready offline!`, "tip");
                             } catch (err) {
@@ -538,7 +538,7 @@ export function SettingsPage() {
                           }}
                           className="btn btn-lime btn-sm"
                         >
-                          {dlBusy ? `Downloading… ${dlPct}%` : tierCache.cached ? "Verify Cache" : isHigh ? "Download High Model (~500 MB)" : "Download Model Now"}
+                          {dlBusy ? `Downloading… ${dlPct}%` : tierCache.cached ? "Verify Cache" : isHigh ? "Download High Model (~250 MB)" : "Download Compact (~140 MB)"}
                         </button>
                       </div>
                     </div>

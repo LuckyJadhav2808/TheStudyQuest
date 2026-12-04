@@ -381,9 +381,12 @@ function beautifyLocally(md: string): string {
 export async function runAiAction(
   action: AiAction,
   note: Note,
-  onProgress?: (pct: number) => void
+  onProgress?: (pct: number, status?: string) => void
 ): Promise<{ content: string | null; message: string }> {
   const src = note.content.slice(0, 12000);
+  if (!src.trim() && action !== "beautify") {
+    return { content: null, message: "Add some note text first so AI has material to work with." };
+  }
   switch (action) {
     case "flashcards": {
       const cards = buildLocalCards(note);

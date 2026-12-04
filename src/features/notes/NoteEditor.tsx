@@ -67,6 +67,7 @@ export function NoteEditor({
   const [content, setContent] = useState(note.content);
   const [busy, setBusy] = useState(false);
   const [aiPct, setAiPct] = useState<number | null>(null);
+  const [aiStatus, setAiStatus] = useState<string>("");
   const [mermaid, setMermaid] = useState(false);
   const [mathOpen, setMathOpen] = useState(false);
   const [plotOpen, setPlotOpen] = useState(false);
@@ -365,9 +366,13 @@ export function NoteEditor({
     if (!action) return;
     setBusy(true);
     setAiPct(null);
+    setAiStatus("");
     try {
       const before = content;
-      const r = await runAiAction(action, { ...note, content }, (pct) => setAiPct(pct));
+      const r = await runAiAction(action, { ...note, content }, (pct, status) => {
+        setAiPct(pct);
+        if (status) setAiStatus(status);
+      });
       if (r.content) {
         setBoth(r.content);
         strobiSay(r.message, "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
@@ -376,6 +381,7 @@ export function NoteEditor({
       strobiSay(e instanceof Error ? e.message : "AI failed", "error");
     }
     setAiPct(null);
+    setAiStatus("");
     setBusy(false);
   }
 
@@ -776,8 +782,8 @@ export function NoteEditor({
             >
               <option value="">
                 {busy
-                  ? aiPct !== null && aiPct < 100
-                    ? `Downloading local AI… ${aiPct}%`
+                  ? aiPct !== null && aiPct < 98
+                    ? `Downloading AI… ${aiPct}%`
                     : "Thinking..."
                   : "AI actions"}
               </option>
@@ -1259,7 +1265,7 @@ export function NoteEditor({
 
       {busy && aiPct !== null && (
         <div className="flex items-center gap-2 rounded-xl border border-line/40 bg-surface-2 px-3 py-1.5 text-[11px] font-bold text-muted shrink-0">
-          <span className="shrink-0">Local AI</span>
+          <span className="truncate max-w-[260px]">{aiStatus || "Local AI"}</span>
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-soft">
             <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${Math.max(4, aiPct)}%` }} />
           </div>
