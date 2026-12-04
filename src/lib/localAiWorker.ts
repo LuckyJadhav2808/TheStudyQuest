@@ -118,20 +118,22 @@ async function getModel(
     modelPromise = (async (): Promise<LoadedModel> => {
       const device = pickDevice(tier);
 
-      if (tier === "compact") {
-        const loadCompact = async (allowRemote: boolean): Promise<LoadedModel> => {
-          env.allowRemoteModels = allowRemote;
-          const runner = (await withTimeout(
-            pipeline("text2text-generation", "Xenova/LaMini-Flan-T5-77M", {
-              device: "wasm",
-              progress_callback,
-            }),
-            120000,
-            "Model initialization timed out"
-          )) as unknown as CompactRunner;
-          return { tier: "compact", runCompact: runner };
-        };
+      const loadCompact = async (allowRemote: boolean): Promise<LoadedModel> => {
+        env.allowRemoteModels = allowRemote;
+        const compactCached = await hasOfflineCache("compact");
+        const runner = (await withTimeout(
+          pipeline("text2text-generation", "Xenova/LaMini-Flan-T5-77M", {
+            device: "wasm",
+            progress_callback,
+          }),
+          120000,
+          "Model initialization timed out"
+        )) as unknown as CompactRunner;
+        void compactCached;
+        return { tier: "compact", runCompact: runner };
+      };
 
+      if (tier === "compact") {
         try {
           return await loadCompact(!cached);
         } catch {
@@ -141,41 +143,46 @@ async function getModel(
         }
       }
 
-      // High tier: onnx-community/Qwen2.5-0.5B-Instruct (q4f16 on WebGPU -> q4 on WebGPU -> q4 on WASM)
-      // Use a generous timeout while downloading, then a tight 30s timeout once weights are fetched/cached
-      // so a stalled WebGPU shader compile falls back cleanly to WASM.
-      const loadHigh = async (targetDevice: "webgpu" | "wasm", dtype: "q4f16" | "q4", allowRemote: boolean): Promise<LoadedModel> => {
+      // High tier: onnx-community/Qwen2.5-0.5B-Instruct (WebGPU q4f16 only).
+      // If WebGPU is unavailable or fails shader init, fall back to fast Compact (LaMini-Flan-T5-77M)
+      // rather than stalling for minutes on CPU/WASM.
+      if (device !== "webgpu") {
+        onProgress?.(60, "WebGPU unavailable — using fast Compact model…");
+        try {
+          return await loadCompact(true);
+        } finally {
+          env.allowRemoteModels = true;
+        }
+      }
+
+      const loadHigh = async (dtype: "q4f16" | "q4", allowRemote: boolean): Promise<LoadedModel> => {
         env.allowRemoteModels = allowRemote;
-        const timeoutMs = allowRemote && !cached ? 300000 : targetDevice === "webgpu" ? 30000 : 120000;
+        const timeoutMs = allowRemote && !cached ? 300000 : 25000;
         const runner = (await withTimeout(
           pipeline("text-generation", "onnx-community/Qwen2.5-0.5B-Instruct", {
-            device: targetDevice,
+            device: "webgpu",
             dtype,
             progress_callback,
           }),
           timeoutMs,
-          targetDevice === "webgpu" ? "WebGPU initialization timed out" : "High model initialization timed out"
+          "WebGPU initialization timed out"
         )) as unknown as HighRunner;
         return { tier: "high", runHigh: runner };
       };
 
       try {
-        return await loadHigh(device, device === "webgpu" ? "q4f16" : "q4", !cached);
+        return await loadHigh("q4f16", !cached);
       } catch {
         if (cached) {
-          onProgress?.(55, "Completing cached model files…");
           try {
-            return await loadHigh(device, device === "webgpu" ? "q4f16" : "q4", true);
+            return await loadHigh("q4f16", true);
           } catch {
-            /* fall through to dtype/device fallback */
+            /* fall through */
           }
         }
-        if (device === "webgpu") {
-          webgpuDisabled = true;
-          onProgress?.(70, "Switching to WASM runtime…");
-          return await loadHigh("wasm", "q4", !cached).catch(() => loadHigh("wasm", "q4", true));
-        }
-        return await loadHigh("wasm", "q4", true);
+        webgpuDisabled = true;
+        onProgress?.(60, "WebGPU unavailable — switching to fast Compact model…");
+        return await loadCompact(true);
       } finally {
         env.allowRemoteModels = true;
       }

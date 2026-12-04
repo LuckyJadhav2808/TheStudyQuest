@@ -441,7 +441,7 @@ export function SettingsPage() {
                       <p className="text-xs text-muted mt-1">
                         {isHigh ? (
                           <>
-                            Running <code className="font-mono">Qwen2.5-0.5B-Instruct</code> (~500 MB download, ~1–1.5 GB RAM while active). Generates richer short notes, explanations, and Mermaid diagrams offline. Auto-unloads after 90s idle or 45s in background.
+                            Running <code className="font-mono">Qwen2.5-0.5B-Instruct</code> (~500 MB download, ~1–1.5 GB RAM on WebGPU). Automatically falls back to Compact on CPU-only devices for fast responses. Auto-unloads after 90s idle or 45s in background.
                           </>
                         ) : (
                           <>
