@@ -840,12 +840,20 @@
 ::view-transition-new(root) { z-index: 9999; }
 
 /* ---------- Print themes for notes export ---------- */
+@page { margin: 14mm; }
 @media print {
   html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
   body * { visibility: hidden; }
   #print-root, #print-root * { visibility: visible; }
-  #print-root { position: absolute; left: 0; top: 0; width: 100%; padding: 24px; }
-  #print-root img { max-width: 100%; height: auto; border-radius: 14px; border: 1.5px solid rgba(0, 0, 0, 0.2); margin: 12px 0; break-inside: avoid; page-break-inside: avoid; }
+  #print-root { position: absolute; left: 0; top: 0; width: 100%; padding: 16px 20px; }
+  #print-root .sq-copy-btn { display: none !important; }
+  #print-root h1, #print-root h2, #print-root h3 { break-after: avoid; page-break-after: avoid; }
+  #print-root pre, #print-root table, #print-root blockquote, #print-root .callout, #print-root svg, #print-root img {
+    max-width: 100%;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  #print-root img { height: auto; border-radius: 14px; border: 1.5px solid rgba(0, 0, 0, 0.2); margin: 12px 0; }
   .no-print { display: none !important; }
   .print-modern,
   .print-white { background: #fff !important; color: #111 !important; font-family: var(--font-sans); }

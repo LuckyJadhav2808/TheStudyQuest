@@ -145,6 +145,14 @@ export function NotesPage() {
     setTimeout(async () => {
       const root = document.getElementById("print-root");
       if (root) {
+        // Wait for async Mermaid/PlantUML/Markmap diagrams inside #print-root to finish rendering
+        for (let i = 0; i < 15; i++) {
+          const pendingDiagrams = root.querySelectorAll(
+            "pre > code.language-mermaid, pre > code.language-plantuml, pre > code.language-puml, pre > code.language-markmap"
+          ).length;
+          if (pendingDiagrams === 0) break;
+          await new Promise((r) => setTimeout(r, 100));
+        }
         const imgs = Array.from(root.querySelectorAll("img"));
         await Promise.all(imgs.map((img) => img.decode().catch(() => undefined)));
       }

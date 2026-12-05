@@ -33,7 +33,7 @@ import { solveNaturalMathPrompt } from "@/lib/mathSolver";
 import { useDictation } from "@/lib/useDictation";
 import { strobiSay, strobiToast } from "@/features/strobi/toast";
 import { MATH_PALETTE } from "./autocompleteDataset";
-import { AI_ACTIONS, EXPORT_THEMES, exportNote, htmlToStudyMarkdown, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
+import { AI_ACTIONS, copyCleanHtml, EXPORT_THEMES, exportNote, htmlToStudyMarkdown, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
 import { MermaidModal } from "./MermaidModal";
 import { MarkmapModal } from "./MarkmapModal";
 import { MathModal } from "./MathModal";
@@ -1617,13 +1617,26 @@ export function NoteEditor({
             </div>
           )}
 
-          <button
-            type="button"
-            className="btn btn-lime w-full"
-            onClick={() => void handleExport(exportFmt, exportTheme)}
-          >
-            {exportFmt === "print" ? "Print / Save PDF" : `Download .${exportFmt}`}
-          </button>
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              className="btn btn-lime w-full"
+              onClick={() => void handleExport(exportFmt, exportTheme)}
+            >
+              {exportFmt === "print" ? "Print / Save PDF" : `Download .${exportFmt}`}
+            </button>
+            <button
+              type="button"
+              className="btn w-full text-xs"
+              onClick={async () => {
+                await copyCleanHtml({ ...note, content });
+                setExportOpen(false);
+                strobiSay("Copied clean HTML for Docs / Notion", "tip");
+              }}
+            >
+              Copy as Clean HTML
+            </button>
+          </div>
         </div>
       </Modal>
     </div>

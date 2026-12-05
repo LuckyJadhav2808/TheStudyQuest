@@ -4,6 +4,7 @@ import { flashcardsRepo, notesRepo } from "@/core/repos";
 import type { Note } from "@/core/types";
 import { runLocalAi } from "@/lib/localAi";
 import { extractTopics } from "@/lib/localNlp";
+import { renderCachedDiagramSvg, normalizeDiagramLang } from "@/lib/diagramCache";
 import { renderMarkdown, mdToText } from "@/lib/markdown";
 import { downloadBlob } from "@/lib/utils";
 
@@ -143,6 +144,110 @@ export function htmlToStudyMarkdown(rawHtml: string, fallbackTitle = "Imported H
   return { title, markdown };
 }
 
+function parseFrontMatter(raw: string): { title?: string; tags: string[]; body: string } {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n*/.exec(raw);
+  if (!m) return { tags: [], body: raw };
+  const meta = m[1];
+  const body = raw.slice(m[0].length);
+  const titleMatch = /^title:\s*(.+)$/m.exec(meta);
+  const title = titleMatch ? titleMatch[1].trim().replace(/^["']|["']$/g, "") : undefined;
+  const tagsMatch = /^tags:\s*\[([^\]]*)\]/m.exec(meta);
+  const tags = tagsMatch
+    ? tagsMatch[1]
+        .split(",")
+        .map((t) => t.trim().replace(/^["']|["']$/g, ""))
+        .filter(Boolean)
+    : [];
+  return { title, tags, body };
+}
+
+function serializeNoteMarkdown(note: Note): string {
+  const body = note.content ?? "";
+  if (/^---\r?\n/.test(body)) return body;
+  const title = (note.title || "").trim();
+  const tags = note.tags ?? [];
+  if (!title && tags.length === 0) return body;
+  const lines = ["---"];
+  if (title) lines.push(`title: "${title.replace(/"/g, '\\"')}"`);
+  if (tags.length > 0) lines.push(`tags: [${tags.map((t) => `"${t.replace(/"/g, '\\"')}"`).join(", ")}]`);
+  lines.push("---", "");
+  return `${lines.join("\n")}\n${body}`;
+}
+
+function safeFileBase(title?: string): string {
+  const cleaned = (title || "")
+    .trim()
+    .replace(/[\\/:*?"<>|\u0000-\u001F]+/g, "_")
+    .replace(/\s+/g, " ")
+    .replace(/^[_.\s]+|[_.\s]+$/g, "")
+    .slice(0, 180);
+  return cleaned || "note";
+}
+
+function sanitizeSvgForExport(rawSvg: string): string {
+  const doc = new DOMParser().parseFromString(rawSvg, "image/svg+xml");
+  const svg = doc.querySelector("svg");
+  if (!svg) return "";
+  svg.querySelectorAll("script, foreignObject").forEach((el) => el.remove());
+  svg.querySelectorAll("*").forEach((el) => {
+    for (const attr of Array.from(el.attributes)) {
+      if (attr.name.toLowerCase().startsWith("on")) el.removeAttribute(attr.name);
+    }
+  });
+  return new XMLSerializer().serializeToString(svg);
+}
+
+/** Renders Markdown to HTML and replaces Mermaid/PlantUML blocks with sanitized inline SVGs. */
+export async function renderExportHtmlBody(markdown: string, dark: boolean): Promise<string> {
+  const rawHtml = await renderMarkdown(markdown);
+  if (typeof DOMParser === "undefined") return rawHtml;
+  const doc = new DOMParser().parseFromString(rawHtml, "text/html");
+  const pres = Array.from(doc.querySelectorAll("pre"));
+  for (const pre of pres) {
+    const code = pre.querySelector("code");
+    if (!code) continue;
+    const langClass = Array.from(code.classList).find((c) => c.startsWith("language-"));
+    const kind = normalizeDiagramLang(langClass ? langClass.slice("language-".length) : "");
+    if (kind !== "mermaid" && kind !== "plantuml") continue;
+    try {
+      const svgRaw = await renderCachedDiagramSvg(kind, code.textContent ?? "", dark);
+      const cleanSvg = sanitizeSvgForExport(svgRaw);
+      if (cleanSvg) {
+        const wrap = doc.createElement("div");
+        wrap.className = "diagram-export";
+        wrap.innerHTML = cleanSvg;
+        pre.replaceWith(wrap);
+      }
+    } catch {
+      /* keep code block if diagram fails */
+    }
+  }
+  return doc.body.innerHTML;
+}
+
+/** Copies clean, unstyled semantic HTML (plus plain text) for pasting into Docs/Notion/Word. */
+export async function copyCleanHtml(note: Note): Promise<void> {
+  const raw = await renderExportHtmlBody(note.content ?? "", false);
+  const doc = new DOMParser().parseFromString(raw, "text/html");
+  doc.querySelectorAll("*").forEach((el) => {
+    el.removeAttribute("class");
+    el.removeAttribute("style");
+    el.removeAttribute("id");
+  });
+  const html = `<h1>${escapeHtml(note.title || "Untitled note")}</h1>${doc.body.innerHTML}`;
+  const plain = `${note.title || "Untitled note"}\n\n${mdToText(note.content ?? "")}`;
+  if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        "text/html": new Blob([html], { type: "text/html" }),
+        "text/plain": new Blob([plain], { type: "text/plain" }),
+      }),
+    ]);
+  } else {
+    await navigator.clipboard.writeText(html);
+  }
+}
+
 export async function importMarkdownFiles(files: FileList | File[]): Promise<string | null> {
   let lastId: string | null = null;
   for (const f of Array.from(files)) {
@@ -162,9 +267,11 @@ export async function importMarkdownFiles(files: FileList | File[]): Promise<str
       emit("note.created", { title });
       lastId = n.id;
     } else {
-      const h1 = /^#\s+(.+)$/m.exec(raw);
-      const title = h1 ? h1[1].trim() : f.name.replace(/\.\w+$/, "");
-      const n = await notesRepo.add({ title, content: raw, tags: ["imported"] });
+      const parsed = parseFrontMatter(raw);
+      const h1 = /^#\s+(.+)$/m.exec(parsed.body);
+      const title = parsed.title || (h1 ? h1[1].trim() : f.name.replace(/\.\w+$/, ""));
+      const tags = parsed.tags.length > 0 ? parsed.tags : ["imported"];
+      const n = await notesRepo.add({ title, content: parsed.body, tags });
       emit("note.created", { title });
       lastId = n.id;
     }
@@ -274,9 +381,9 @@ function readThemeTokens(theme?: ExportTheme) {
 }
 
 export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx" | "pptx", theme?: ExportTheme): Promise<void> {
-  const base = (note.title || "").trim().replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || "note";
+  const base = safeFileBase(note.title);
   if (kind === "md") {
-    downloadBlob(`${base}.md`, note.content ?? "", "text/markdown;charset=utf-8");
+    downloadBlob(`${base}.md`, serializeNoteMarkdown(note), "text/markdown;charset=utf-8");
     return;
   }
   if (kind === "txt") {
@@ -296,7 +403,8 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
     downloadBlob(`${base}.pptx`, blob, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
     return;
   }
-  const body = await renderMarkdown(note.content ?? "");
+  const darkExport = theme === "black" || theme === "obsidian";
+  const body = await renderExportHtmlBody(note.content ?? "", darkExport);
   const t = readThemeTokens(theme);
   const tagsHtml = note.tags.map((tag) => `<span class="tag">#${escapeHtml(tag)}</span>`).join("");
   const html = `<!doctype html>
