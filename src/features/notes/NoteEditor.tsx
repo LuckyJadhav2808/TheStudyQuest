@@ -1,6 +1,5 @@
 "use client";
 import { Markdown } from "@tiptap/markdown";
-import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import { Highlight } from "@tiptap/extension-highlight";
 import { Image as TiptapImage } from "@tiptap/extension-image";
 import { Link } from "@tiptap/extension-link";
@@ -18,14 +17,14 @@ import imageCompression from "browser-image-compression";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { format } from "date-fns";
-import { ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, Code, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, Quotes, Table as TableIcon, TextB, TextItalic, TextHTwo, Graph, Sparkle, Plus, Clock, Tag, Trash, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
+import { ArrowsInSimple, ArrowsOutSimple, ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, ClockCounterClockwise, Code, FileText, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, Quotes, Table as TableIcon, TextB, TextItalic, TextHTwo, Graph, Sparkle, Plus, Clock, Tag, Trash, TreeStructure, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
 
 const lowlight = createLowlight(common);
 import { Segmented } from "@/components/ui/misc";
 import { Modal } from "@/components/ui/modal";
 import { emit } from "@/core/events";
 import { flashcardsRepo, notesRepo } from "@/core/repos";
-import type { Note } from "@/core/types";
+import type { Note, NoteSnapshot } from "@/core/types";
 import { askAI } from "@/lib/aiClient";
 import { summarizeWithLocalAi } from "@/lib/localAi";
 import { MarkdownView } from "@/lib/MarkdownView";
@@ -36,9 +35,15 @@ import { strobiSay, strobiToast } from "@/features/strobi/toast";
 import { MATH_PALETTE } from "./autocompleteDataset";
 import { AI_ACTIONS, EXPORT_THEMES, exportNote, htmlToStudyMarkdown, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
 import { MermaidModal } from "./MermaidModal";
+import { MarkmapModal } from "./MarkmapModal";
 import { MathModal } from "./MathModal";
 import { FunctionPlotModal } from "./FunctionPlotModal";
 import { createSlashCommandExtension } from "./SlashCommand";
+import { createWikiLinkExtension } from "./WikiLinkExtension";
+import { createGhostTextExtension, setGhostTextEnabled } from "./GhostTextExtension";
+import { createRichCodeBlock } from "./RichCodeBlock";
+import { listNoteSnapshots, saveNoteSnapshot } from "./noteHistory";
+import { STUDY_TEMPLATES } from "./studyTemplates";
 import { SmartAutocorrect } from "./SmartAutocorrect";
 import { Callout } from "./CalloutExtension";
 import { SPELLCHECK_META, SpellcheckExtension } from "./SpellcheckExtension";
@@ -50,6 +55,9 @@ export function NoteEditor({
   note,
   folderName,
   onBack,
+  onOpenNote,
+  focusMode,
+  onToggleFocus,
   onPrint,
   dock,
   setDock,
@@ -57,6 +65,9 @@ export function NoteEditor({
   note: Note;
   folderName?: string;
   onBack?: () => void;
+  onOpenNote?: (id: string) => void;
+  focusMode?: boolean;
+  onToggleFocus?: () => void;
   onPrint: (theme: string) => void;
   dock?: string;
   setDock?: (v: string) => void;
@@ -69,6 +80,16 @@ export function NoteEditor({
   const [aiPct, setAiPct] = useState<number | null>(null);
   const [aiStatus, setAiStatus] = useState<string>("");
   const [mermaid, setMermaid] = useState(false);
+  const [markmapOpen, setMarkmapOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [snapshots, setSnapshots] = useState<NoteSnapshot[]>([]);
+  const [pendingAiReview, setPendingAiReview] = useState<{ before: string; label: string } | null>(null);
+  const [backlinks, setBacklinks] = useState<Array<{ id: string; title: string }>>([]);
+  const [ghostAi, setGhostAi] = useState(true);
+  useEffect(() => {
+    setGhostTextEnabled(ghostAi);
+  }, [ghostAi]);
   const [mathOpen, setMathOpen] = useState(false);
   const [plotOpen, setPlotOpen] = useState(false);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
@@ -151,6 +172,32 @@ export function NoteEditor({
     500,
     { maxWait: 2500 }
   );
+  const debouncedSnapshot = useDebouncedCallback(
+    (md: string) => {
+      void saveNoteSnapshot(note.id, note.title, md);
+    },
+    12000,
+    { maxWait: 45000 }
+  );
+
+  useEffect(() => {
+    let live = true;
+    void notesRepo.active().then((all) => {
+      if (!live) return;
+      const titleLower = (note.title || "").trim().toLowerCase();
+      const hits = all
+        .filter((other) => {
+          if (other.id === note.id) return false;
+          if (other.content.includes(`#note-${note.id}`)) return true;
+          return titleLower.length >= 3 && other.content.toLowerCase().includes(`[[${titleLower}]]`);
+        })
+        .map((n) => ({ id: n.id, title: n.title || "Untitled note" }));
+      setBacklinks(hits);
+    });
+    return () => {
+      live = false;
+    };
+  }, [note.id, note.title]);
 
   const rewardedRef = useRef(false);
   const save = (md: string) => {
@@ -169,25 +216,29 @@ export function NoteEditor({
       }
     }
     debouncedPersist(md);
+    debouncedSnapshot(md);
   };
   useEffect(() => () => {
     debouncedPersist.flush();
+    debouncedSnapshot.flush();
     void notesRepo.update(note.id, { content: latest.current });
-  }, [note.id, debouncedPersist]);
+  }, [note.id, debouncedPersist, debouncedSnapshot]);
 
   const slashExt = useMemo(() => createSlashCommandExtension(() => setMermaid(true)), []);
+  const wikiExt = useMemo(() => createWikiLinkExtension(note.id), [note.id]);
+  const ghostExt = useMemo(() => createGhostTextExtension(), []);
 
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
       StarterKit.configure({ codeBlock: false, link: false }),
-      CodeBlockLowlight.configure({ lowlight }),
+      createRichCodeBlock(lowlight),
       Link.configure({ openOnClick: false, autolink: true }),
       Highlight,
       Mathematics.configure({ katexOptions: { throwOnError: false } }),
       TableOfContents.configure({ onUpdate: (data) => setToc(data) }),
       Markdown,
-      Placeholder.configure({ placeholder: "Start writing, or type / for blocks & formulas..." }),
+      Placeholder.configure({ placeholder: "Start writing, / for blocks, [[ to link notes..." }),
       CharacterCount,
       TaskList,
       TaskItem.configure({ nested: true }),
@@ -200,12 +251,21 @@ export function NoteEditor({
       SmartAutocorrect,
       SpellcheckExtension,
       slashExt,
+      wikiExt,
+      ghostExt,
     ],
     content: note.content,
     contentType: "markdown",
     editorProps: {
       attributes: { class: "tiptap prose-sq", "aria-label": "Note editor", spellcheck: "false" },
       handleClick: (_view, _pos, event) => {
+        const anchor = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>("a[href^='#note-']");
+        if (anchor) {
+          event.preventDefault();
+          const targetId = anchor.getAttribute("href")?.slice("#note-".length);
+          if (targetId && onOpenNote) onOpenNote(targetId);
+          return true;
+        }
         const el = (event.target as HTMLElement | null)?.closest<HTMLElement>(".sq-spell-error");
         if (!el || !canvasRef.current) {
           setSpellMenu(null);
@@ -369,12 +429,14 @@ export function NoteEditor({
     setAiStatus("");
     try {
       const before = content;
+      void saveNoteSnapshot(note.id, note.title, before);
       const r = await runAiAction(action, { ...note, content }, (pct, status) => {
         setAiPct(pct);
         if (status) setAiStatus(status);
       });
       if (r.content) {
         setBoth(r.content);
+        setPendingAiReview({ before, label: r.message });
         strobiSay(r.message, "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
       } else strobiSay(r.message, "tip");
     } catch (e) {
@@ -479,6 +541,7 @@ export function NoteEditor({
       if (res.trim()) {
         editor.chain().focus().insertContentAt({ from, to }, res.trim(), { contentType: "markdown" }).run();
         setBubble(null);
+        setPendingAiReview({ before, label: "Selection rewritten" });
         strobiSay("Selection rewritten", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
       }
     } catch {
@@ -490,6 +553,7 @@ export function NoteEditor({
         if (polished.trim()) {
           editor.chain().focus().insertContentAt({ from, to }, polished.trim(), { contentType: "markdown" }).run();
           setBubble(null);
+          setPendingAiReview({ before, label: "Selection polished (Local AI)" });
           strobiSay("Selection polished (Local AI)", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
         }
       } catch {
@@ -623,6 +687,20 @@ export function NoteEditor({
           }}
         />
         <div className="flex items-center gap-1.5 shrink-0">
+          {onToggleFocus && (
+            <button
+              type="button"
+              onClick={onToggleFocus}
+              aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"}
+              title={focusMode ? "Exit focus mode" : "Focus mode"}
+              className={`chip !min-h-8 !px-2.5 text-xs font-bold transition ${
+                focusMode ? "bg-ink text-paper" : "bg-surface text-muted hover:text-fg"
+              }`}
+            >
+              {focusMode ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
+              <span className="hidden sm:inline">{focusMode ? "Exit Focus" : "Focus"}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void notesRepo.update(note.id, { locked: !locked })}
@@ -769,6 +847,24 @@ export function NoteEditor({
           {tb("Math & symbols bar", <FunctionIcon size={16} weight="bold" />, () => setShowMath((v) => !v), showMath || mode === "source")}
           {tb("Plot 2D math graph", <ChartLineUp size={16} />, () => setPlotOpen(true))}
           {tb("Diagram builder (drag & drop or Mermaid)", <Graph size={16} />, () => setMermaid(true))}
+          {tb("Interactive mind map (Markmap)", <TreeStructure size={16} />, () => setMarkmapOpen(true))}
+          {tb("Study templates", <FileText size={16} />, () => setTemplatesOpen(true))}
+          {tb("Revision history", <ClockCounterClockwise size={16} />, () => {
+            void listNoteSnapshots(note.id).then((rows) => {
+              setSnapshots(rows);
+              setHistoryOpen(true);
+            });
+          })}
+          <button
+            type="button"
+            onClick={() => setGhostAi((v) => !v)}
+            title="Inline AI Ghost Text (when local model is loaded in RAM, press Tab to accept)"
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
+              ghostAi ? "border-border-strong bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]" : "border-line bg-surface text-muted"
+            }`}
+          >
+            Ghost {ghostAi ? "On" : "Off"}
+          </button>
 
           <span className="mx-1 h-4 w-px bg-line/30" />
 
@@ -1263,6 +1359,38 @@ export function NoteEditor({
         </div>
       </div>
 
+      {pendingAiReview && (
+        <div
+          role="region"
+          aria-label="Review AI changes"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--domain-notes-text)]/35 bg-[var(--domain-notes-tint)]/65 px-3 py-1.5 text-xs shrink-0"
+        >
+          <span className="font-bold text-fg">
+            AI edit applied: <span className="text-[var(--domain-notes-text)]">{pendingAiReview.label}</span>
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setPendingAiReview(null)}
+              className="rounded-full bg-ink px-3 py-0.5 text-[11px] font-bold text-paper transition hover:opacity-90"
+            >
+              Keep
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBoth(pendingAiReview.before);
+                setPendingAiReview(null);
+                strobiSay("AI changes discarded", "tip");
+              }}
+              className="rounded-full border border-line bg-surface px-3 py-0.5 text-[11px] font-bold text-fg hover:border-border-strong transition"
+            >
+              Discard
+            </button>
+          </div>
+        </div>
+      )}
+
       {busy && aiPct !== null && (
         <div className="flex items-center gap-2 rounded-xl border border-line/40 bg-surface-2 px-3 py-1.5 text-[11px] font-bold text-muted shrink-0">
           <span className="truncate max-w-[260px]">{aiStatus || "Local AI"}</span>
@@ -1270,6 +1398,22 @@ export function NoteEditor({
             <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${Math.max(4, aiPct)}%` }} />
           </div>
           <span className="num shrink-0">{aiPct}%</span>
+        </div>
+      )}
+
+      {backlinks.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 px-1 text-[11px] text-muted shrink-0">
+          <span className="font-bold uppercase tracking-wider text-[10px]">Referenced by:</span>
+          {backlinks.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              onClick={() => onOpenNote?.(b.id)}
+              className="rounded-full border border-line/60 bg-surface px-2.5 py-0.5 text-[11px] font-bold text-fg hover:border-border-strong transition"
+            >
+              [[{b.title}]]
+            </button>
+          ))}
         </div>
       )}
 
@@ -1292,6 +1436,79 @@ export function NoteEditor({
           ))}
         </div>
       </div>
+
+      <MarkmapModal
+        open={markmapOpen}
+        onClose={() => setMarkmapOpen(false)}
+        title={note.title}
+        markdown={content}
+        onInsertBlock={(b) => {
+          if (mode === "source") insertSource(b);
+          else {
+            setBoth(content + b);
+            strobiToast("saved", { what: "mind map" });
+          }
+        }}
+      />
+
+      <Modal open={templatesOpen} onClose={() => setTemplatesOpen(false)} title="Study Note Templates">
+        <div className="grid gap-2">
+          {STUDY_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              onClick={() => {
+                void saveNoteSnapshot(note.id, note.title, content);
+                const generated = tpl.build(note.title);
+                const next = content.trim() ? `${content}\n\n${generated}` : generated;
+                setBoth(next);
+                setTemplatesOpen(false);
+                strobiSay(`${tpl.label} template inserted`, "tip");
+              }}
+              className="flex flex-col items-start gap-0.5 rounded-2xl border border-line/60 bg-surface p-3 text-left hover:border-border-strong hover:bg-surface-2 transition"
+            >
+              <span className="text-xs font-extrabold text-fg">{tpl.label}</span>
+              <span className="text-[11px] text-muted">{tpl.description}</span>
+            </button>
+          ))}
+        </div>
+      </Modal>
+
+      <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="Revision History (Last 10)">
+        {snapshots.length === 0 ? (
+          <p className="text-xs text-muted py-4">
+            No snapshots saved yet. Snapshots are saved automatically when you pause typing or before AI edits.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-2 max-h-[360px] overflow-y-auto scroll-thin">
+            {snapshots.map((snap) => (
+              <div
+                key={snap.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-line/50 bg-surface p-3"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-fg truncate">
+                    {format(snap.createdAt, "d MMM, HH:mm:ss")} · {snap.content.split(/\s+/).filter(Boolean).length} words
+                  </p>
+                  <p className="text-[11px] text-muted truncate">{snap.content.slice(0, 90)}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void saveNoteSnapshot(note.id, note.title, content);
+                    setBoth(snap.content);
+                    setHistoryOpen(false);
+                    strobiSay("Snapshot restored", "tip");
+                  }}
+                  className="btn btn-sm shrink-0 text-xs"
+                >
+                  Restore
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
 
       <MermaidModal
         open={mermaid}

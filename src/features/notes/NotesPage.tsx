@@ -43,6 +43,7 @@ export function NotesPage() {
   const [folderPeriod, setFolderPeriod] = useState<"all" | "today" | "week">("all");
   const [notePeriod, setNotePeriod] = useState<TimeFilter>("all");
   const [dock, setDock] = useState<"" | keyof typeof DOCK>("");
+  const [focusMode, setFocusMode] = useState(false);
   const [print, setPrint] = useState({ theme: "modern" });
   const [rename, setRename] = useState<string | null>(null);
   const [newFolder, setNewFolder] = useState(false);
@@ -404,8 +405,12 @@ export function NotesPage() {
         folderName={folders.find((f) => f.id === current.folderId)?.name}
         onBack={() => {
           setDock("");
+          setFocusMode(false);
           void setId(null);
         }}
+        onOpenNote={(nid) => void setId(nid)}
+        focusMode={focusMode}
+        onToggleFocus={() => setFocusMode((v) => !v)}
         onPrint={printNow}
         dock={dock}
         setDock={(v) => setDock(v as typeof dock)}
@@ -448,7 +453,13 @@ export function NotesPage() {
 
   return (
     <PageFrame title="Notes" subtitle="Write rich or raw. Type / for blocks & formulas.">
-      {current && editor && dockPanel && desktop ? (
+      {focusMode && current && editor ? (
+        <div className="fixed inset-0 z-40 bg-paper p-3 sm:p-6 flex flex-col">
+          <div className="mx-auto flex w-full max-w-4xl flex-1 min-h-0 flex-col">
+            {editor}
+          </div>
+        </div>
+      ) : current && editor && dockPanel && desktop ? (
         <Group orientation="horizontal" className="min-h-0 flex-1 gap-1">
           <Panel defaultSize={60} minSize={35} className="min-h-0 flex flex-col">
             {editor}

@@ -196,3 +196,15 @@ export function summarizeWithLocalAi(
 ): Promise<string> {
   return runLocalAi(text, "summarize", onProgress, tier);
 }
+
+/** Suggests a short inline continuation only when a model is already resident in Worker RAM. */
+export async function suggestGhostCompletion(contextBefore: string): Promise<string> {
+  if (!worker || activeJobs > 0 || contextBefore.trim().length < 15) return "";
+  try {
+    const out = await runLocalAi(contextBefore.slice(-280), "ghost");
+    const line = out.split(/\r?\n/)[0]?.trim() ?? "";
+    return line.length > 0 && line.length <= 72 ? line : "";
+  } catch {
+    return "";
+  }
+}

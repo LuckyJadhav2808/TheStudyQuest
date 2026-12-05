@@ -3,7 +3,7 @@ import { env, pipeline } from "@huggingface/transformers";
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 
-export type LocalAiMode = "summarize" | "short_notes" | "qa" | "eli5" | "quiz" | "diagram" | "rewrite" | "warmup";
+export type LocalAiMode = "summarize" | "short_notes" | "qa" | "eli5" | "quiz" | "diagram" | "rewrite" | "ghost" | "warmup";
 export type LocalAiTier = "compact" | "high";
 
 interface ChatMsg {
@@ -291,6 +291,7 @@ function buildChatMessages(text: string, mode: LocalAiMode): ChatMsg[] {
     diagram:
       "Convert this into a valid Mermaid flowchart inside a ```mermaid code block using `flowchart TD`. Quote node labels like A[\"Step Name\"] and avoid HTML tags. Output ONLY the ```mermaid block.",
     qa: "Answer the student's question clearly and concisely using Markdown bullets where helpful.",
+    ghost: "Continue the student's sentence naturally with 3 to 8 concise words only. No quotes, no explanation.",
   };
   return [
     { role: "system", content: `${sysBase} ${prompts[mode === "warmup" ? "summarize" : mode]}` },
@@ -360,7 +361,7 @@ self.onmessage = async (event: MessageEvent<{ id: string; text: string; mode?: L
         status: mode === "diagram" ? "Building diagram…" : `Generating with ${loaded.modelId}…`,
       });
       const out = await loaded.run(buildChatMessages(chunks[0], mode), {
-        max_new_tokens: mode === "diagram" ? 200 : loaded.tier === "high" ? 260 : 180,
+        max_new_tokens: mode === "ghost" ? 16 : mode === "diagram" ? 200 : loaded.tier === "high" ? 260 : 180,
         return_full_text: false,
         do_sample: false,
         repetition_penalty: 1.15,
