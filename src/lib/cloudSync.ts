@@ -162,8 +162,78 @@ export async function pruneSyncedLocalCaches(lastSyncAt: number): Promise<void> 
     if (deadSnaps.length > 0) await db.noteSnapshots.bulkDelete(deadSnaps);
 
     localStorage.setItem(LAST_PRUNE_KEY, String(Date.now()));
+    await evictColdBlobsIfNeeded(lastSyncAt);
   } catch {
     /* ignore */
+  }
+}
+
+const QUOTA_EVICT_RATIO = 0.6;
+const COLD_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const HEAVY_BODY_CHARS = 50_000;
+
+/** Evicts cold, already-synced heavy note/whiteboard bodies only when browser quota >= 60%. */
+export async function evictColdBlobsIfNeeded(syncedAt: number): Promise<number> {
+  if (syncedAt <= 0 || typeof navigator === "undefined" || !navigator.storage?.estimate) return 0;
+  try {
+    const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+    if (!quota || usage / quota < QUOTA_EVICT_RATIO) return 0;
+
+    let evicted = 0;
+    const cutoff = Math.min(syncedAt, Date.now() - COLD_AGE_MS);
+    const notes = await db.notes.toArray();
+    for (const n of notes) {
+      if (!n.pinned && !n.deletedAt && !n.cloudEvicted && n.updatedAt <= cutoff && (n.content?.length ?? 0) > HEAVY_BODY_CHARS) {
+        await db.notes.put({ ...n, content: "", cloudEvicted: true });
+        evicted += 1;
+      }
+    }
+    const boards = await db.whiteboards.toArray();
+    for (const b of boards) {
+      if (!b.deletedAt && !b.cloudEvicted && b.updatedAt <= cutoff && (b.data?.length ?? 0) > HEAVY_BODY_CHARS) {
+        await db.whiteboards.put({ ...b, data: "", cloudEvicted: true });
+        evicted += 1;
+      }
+    }
+    return evicted;
+  } catch {
+    return 0;
+  }
+}
+
+/** Re-fetches a single cloud-evicted note or whiteboard body on demand into Dexie. */
+export async function hydrateCloudRow<T extends { id: string }>(
+  tableName: "notes" | "whiteboards",
+  rowId: string
+): Promise<T | null> {
+  try {
+    const res = await fetch(`/api/sync?table=${tableName}&row_id=${encodeURIComponent(rowId)}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { row: { payload?: T } | null };
+    const payload = json.row?.payload;
+    if (!payload) return null;
+    await db.table(tableName).put(payload);
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+/** Uploads heavy images (>100 KB) to Supabase Storage when online & signed in; returns null to fall back offline. */
+export async function uploadNoteMedia(file: File): Promise<string | null> {
+  if (typeof navigator === "undefined" || !navigator.onLine) return null;
+  try {
+    if (!(await isCloudAuthenticated())) return null;
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch("/api/media", { method: "POST", body: form });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { url?: string };
+    return json.url ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -183,6 +253,7 @@ export async function syncWithCloud(): Promise<{ pushed: number; pulled: number;
     for (const tableName of TABLE_NAMES) {
       const rows = (await db.table(tableName).toArray()) as Array<Record<string, unknown>>;
       for (const row of rows) {
+        if (row.cloudEvicted === true) continue;
         const updatedAt = typeof row.updatedAt === "number" ? row.updatedAt : Date.now();
         const rowId = String(row.id ?? "");
         if (!rowId) continue;

@@ -14,6 +14,7 @@ import { Modal } from "@/components/ui/modal";
 import { foldersRepo, notesRepo } from "@/core/repos";
 import { deleteWithUndo, useRows } from "@/features/shared/hooks";
 import { MarkdownView } from "@/lib/MarkdownView";
+import { hydrateCloudRow } from "@/lib/cloudSync";
 import { useIsDesktop } from "@/components/ui/useMedia";
 import { importMarkdownFiles } from "./noteActions";
 import { NoteEditor } from "./NoteEditor";
@@ -106,6 +107,21 @@ export function NotesPage() {
       }
     };
   }, []);
+
+  const selectedNote = notes?.find((n) => n.id === id);
+  const [hydratingId, setHydratingId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selectedNote?.cloudEvicted) return;
+    let alive = true;
+    const targetId = selectedNote.id;
+    void Promise.resolve().then(() => alive && setHydratingId(targetId));
+    void hydrateCloudRow("notes", targetId).finally(() => {
+      if (alive) setHydratingId(null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [selectedNote?.id, selectedNote?.cloudEvicted]);
 
   if (!notes) {
     return (
@@ -407,22 +423,28 @@ export function NotesPage() {
       className="h-full"
       blob={{ preset: 1, color: "var(--color-lavender)", className: "-bottom-24 -right-20 size-96 opacity-45" }}
     >
-      <NoteEditor
-        key={current.id}
-        note={current}
-        folderName={folders.find((f) => f.id === current.folderId)?.name}
-        onBack={() => {
-          setDock("");
-          setFocusMode(false);
-          void setId(null);
-        }}
-        onOpenNote={(nid) => void setId(nid)}
-        focusMode={focusMode}
-        onToggleFocus={() => setFocusMode((v) => !v)}
-        onPrint={printNow}
-        dock={dock}
-        setDock={(v) => setDock(v as typeof dock)}
-      />
+      {current.cloudEvicted || hydratingId === current.id ? (
+        <div className="flex flex-1 items-center justify-center p-6 text-xs font-bold text-muted">
+          Loading note content from cloud…
+        </div>
+      ) : (
+        <NoteEditor
+          key={current.id}
+          note={current}
+          folderName={folders.find((f) => f.id === current.folderId)?.name}
+          onBack={() => {
+            setDock("");
+            setFocusMode(false);
+            void setId(null);
+          }}
+          onOpenNote={(nid) => void setId(nid)}
+          focusMode={focusMode}
+          onToggleFocus={() => setFocusMode((v) => !v)}
+          onPrint={printNow}
+          dock={dock}
+          setDock={(v) => setDock(v as typeof dock)}
+        />
+      )}
     </BentoCard>
   ) : null;
 

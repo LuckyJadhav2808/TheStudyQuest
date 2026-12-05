@@ -24,6 +24,23 @@ export async function GET(req: Request) {
   if (!sb) return NextResponse.json({ error: "Supabase not configured" }, { status: 503 });
 
   const { searchParams } = new URL(req.url);
+  const table = searchParams.get("table");
+  const rowId = searchParams.get("row_id");
+  if (table && rowId) {
+    if (!VALID_TABLES.has(table)) {
+      return NextResponse.json({ error: "Invalid table" }, { status: 400 });
+    }
+    const { data, error } = await sb
+      .from("sq_sync")
+      .select("table_name, row_id, updated_at, deleted_at, payload")
+      .eq("user_id", user.id)
+      .eq("table_name", table)
+      .eq("row_id", rowId)
+      .maybeSingle();
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ row: data ?? null });
+  }
+
   const since = Number(searchParams.get("since") ?? 0) || 0;
 
   const { data, error } = await sb

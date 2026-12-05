@@ -3,7 +3,7 @@ export interface Base { id: ID; createdAt: number; updatedAt: number; deletedAt?
 export type Priority = "low" | "medium" | "high" | "urgent";
 export type TaskStatus = "todo" | "doing" | "done";
 export interface Subtask { id: ID; title: string; done: boolean }
-export interface Note extends Base { title: string; content: string; folderId?: ID | null; tags: string[]; pinned?: boolean; locked?: boolean }
+export interface Note extends Base { title: string; content: string; folderId?: ID | null; tags: string[]; pinned?: boolean; locked?: boolean; cloudEvicted?: boolean }
 export interface Folder extends Base { name: string; color: string }
 export interface Task extends Base { title: string; description?: string; status: TaskStatus; priority: Priority; due?: string; tags: string[]; subtasks: Subtask[]; order: number; completedAt?: number }
 export interface Habit extends Base { name: string; icon: string; color: string }
@@ -25,7 +25,7 @@ export interface CodeFile extends Base { project: "code" | "ide"; name: string; 
 export interface Snippet extends Base { title: string; language: string; code: string; tags: string[] }
 export type ResourceKind = "link" | "pdf" | "youtube" | "drive" | "github" | "text";
 export interface Resource extends Base { title: string; url: string; kind: ResourceKind; folder: string; color: string; pinned: boolean; tags: string[]; text?: string }
-export interface Whiteboard extends Base { name: string; data: string }
+export interface Whiteboard extends Base { name: string; data: string; cloudEvicted?: boolean }
 export interface ChatMessage { role: "user" | "assistant"; content: string; at: number }
 export interface ChatThread extends Base { title: string; persona: string; messages: ChatMessage[] }
 export interface Pet extends Base { species: string; name: string; stage: number; hunger: number; happiness: number; energy: number; feedings: number; accessory?: string; lastTick: number; active: boolean }

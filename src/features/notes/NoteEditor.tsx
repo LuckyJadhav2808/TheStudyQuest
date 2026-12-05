@@ -27,6 +27,7 @@ import { flashcardsRepo, notesRepo } from "@/core/repos";
 import type { Note, NoteSnapshot } from "@/core/types";
 import { askAI } from "@/lib/aiClient";
 import { summarizeWithLocalAi } from "@/lib/localAi";
+import { uploadNoteMedia } from "@/lib/cloudSync";
 import { MarkdownView } from "@/lib/MarkdownView";
 import { extractTopics, generateLocalStudyQuestion, suggestTags } from "@/lib/localNlp";
 import { solveNaturalMathPrompt } from "@/lib/mathSolver";
@@ -126,30 +127,29 @@ export function NoteEditor({
   const latest = useRef(content);
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
 
-  const fileToDataUrl = async (file: File): Promise<string> => {
-    const compressed = await imageCompression(file, {
-      maxSizeMB: 0.4,
-      maxWidthOrHeight: 1400,
-      useWebWorker: true,
-    }).catch(() => file);
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error("Could not read image"));
-      reader.readAsDataURL(compressed);
-    });
-  };
-
   const insertImageFile = async (file: File) => {
     try {
-      const dataUrl = await fileToDataUrl(file);
+      const compressed = await imageCompression(file, {
+        maxSizeMB: 0.4,
+        maxWidthOrHeight: 1400,
+        useWebWorker: true,
+      }).catch(() => file);
+      const cloudUrl = compressed.size > 100 * 1024 ? await uploadNoteMedia(compressed as File) : null;
+      const srcUrl =
+        cloudUrl ??
+        (await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("Could not read image"));
+          reader.readAsDataURL(compressed);
+        }));
       const alt = file.name.replace(/\.\w+$/, "") || "Pasted image";
       if (mode === "rich" && editor) {
-        editor.chain().focus().setImage({ src: dataUrl, alt }).insertContent("<p></p>").run();
+        editor.chain().focus().setImage({ src: srcUrl, alt }).insertContent("<p></p>").run();
       } else {
-        insertSource(`\n![${alt}](${dataUrl})\n`);
+        insertSource(`\n![${alt}](${srcUrl})\n`);
       }
-      strobiSay("Image added to note");
+      strobiSay(cloudUrl ? "Image uploaded to cloud & added" : "Image added to note");
     } catch {
       strobiSay("Could not insert image", "error");
     }
