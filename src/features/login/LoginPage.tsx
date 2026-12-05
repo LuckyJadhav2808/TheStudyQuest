@@ -14,7 +14,7 @@ import { adoptEgg } from "@/features/pets/PetsPage";
 import { PetSprite } from "@/features/pets/PetSprite";
 import { SPECIES } from "@/features/pets/petLogic";
 import { strobiSay } from "@/features/strobi/toast";
-import { fetchCloudSession, syncWithCloud } from "@/lib/cloudSync";
+import { ensureAccountIsolation, fetchCloudSession, syncWithCloud } from "@/lib/cloudSync";
 
 const GOALS = ["Ace my exams", "Crack GATE or GRE", "Prepare for UPSC", "Land an SDE job", "Learn to code"];
 
@@ -115,7 +115,9 @@ export function LoginPage() {
       }
       strobiSay(`Signed in as ${data.user.name}`, "tip");
       router.push("/");
-      void syncWithCloud()
+      void fetchCloudSession()
+        .then((s) => (s.user?.id ? ensureAccountIsolation(s.user.id) : undefined))
+        .then(() => syncWithCloud())
         .then((synced) => {
           if (synced?.needsSchema) strobiSay("Run supabase/schema.sql to enable table sync.", "tip");
         })

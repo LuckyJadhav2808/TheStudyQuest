@@ -11,7 +11,7 @@ import { applyThemeAndSurface } from "@/lib/themeRipple";
 import { useStrobi } from "@/features/strobi/store";
 import { useIsMobile } from "@/components/ui/useMedia";
 import { todayKey } from "@/lib/utils";
-import { hydrateSyncQueue, syncWithCloud, useSyncQueue } from "@/lib/cloudSync";
+import { hydrateSyncQueue, scheduleAutoSync, syncWithCloud, useSyncQueue } from "@/lib/cloudSync";
 import { strobiSay } from "@/features/strobi/toast";
 import { startDesktopTour } from "@/lib/tour";
 import { initWebVitals } from "@/lib/vitals";
@@ -100,6 +100,13 @@ export function Boot() {
     };
     window.addEventListener("offline", off);
     window.addEventListener("online", on);
+    const onVis = () => {
+      if (document.hidden && navigator.onLine && useSyncQueue.getState().pending > 0) {
+        scheduleAutoSync(200);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    if (navigator.onLine) scheduleAutoSync(1800);
     const touch = () => useStrobi.getState().touch();
     ["pointerdown", "keydown"].forEach((ev) => window.addEventListener(ev, touch, { passive: true }));
     const idle = window.setInterval(() => {
@@ -116,6 +123,7 @@ export function Boot() {
     return () => {
       window.removeEventListener("offline", off);
       window.removeEventListener("online", on);
+      document.removeEventListener("visibilitychange", onVis);
       window.clearInterval(idle);
       window.clearTimeout(tourTimer);
       ["pointerdown", "keydown"].forEach((ev) => window.removeEventListener(ev, touch));

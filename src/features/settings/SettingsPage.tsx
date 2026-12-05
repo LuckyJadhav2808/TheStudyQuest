@@ -19,7 +19,7 @@ import type { LocalAiTier, SurfaceStyle, ThemeName } from "@/core/types";
 import { strobiSay } from "@/features/strobi/toast";
 import { playSfx } from "@/lib/audio";
 import { switchSurfaceWithRipple, switchThemeWithRipple } from "@/lib/themeRipple";
-import { fetchCloudSession, syncWithCloud, type CloudUser } from "@/lib/cloudSync";
+import { clearSyncSession, fetchCloudSession, syncWithCloud, type CloudUser } from "@/lib/cloudSync";
 import { hasWebGpuSupport, isLocalAiLoaded, preloadLocalAi, unloadLocalAi, verifyLocalAiCache } from "@/lib/localAi";
 import { startDesktopTour } from "@/lib/tour";
 import { SeededAvatar } from "@/components/illustrations/SeededAvatar";
@@ -184,6 +184,7 @@ export function SettingsPage() {
                           type="button"
                           onClick={async () => {
                             await fetch("/api/auth/logout", { method: "POST" });
+                            clearSyncSession();
                             setCloudUser(null);
                             strobiSay("Signed out of Cloud Sync.", "tip");
                           }}
@@ -627,6 +628,7 @@ export function SettingsPage() {
                           className="btn btn-sm text-xs"
                           onClick={async () => {
                             await fetch("/api/auth/logout", { method: "POST" });
+                            clearSyncSession();
                             setCloudUser(null);
                             strobiSay("Signed out of cloud sync", "tip");
                           }}

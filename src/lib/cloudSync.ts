@@ -4,11 +4,32 @@ import { TABLE_NAMES, db } from "@/core/db";
 
 const LAST_SYNC_KEY = "sq-last-cloud-sync";
 const PENDING_SYNC_KEY = "sq-pending-sync";
+const CLOUD_UID_KEY = "sq-cloud-uid";
+const LAST_PRUNE_KEY = "sq-last-prune";
+
+const AUTO_SYNC_DEBOUNCE_MS = 6000;
+const TOMBSTONE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const PRUNE_INTERVAL_MS = 12 * 60 * 60 * 1000;
+const BATCH_SIZE = 500;
 
 export const useSyncQueue = create<{ pending: number; syncing: boolean }>(() => ({
   pending: 0,
   syncing: false,
 }));
+
+let autoSyncTimer: ReturnType<typeof setTimeout> | undefined;
+let cachedAuthed: { ok: boolean; at: number } | null = null;
+
+async function isCloudAuthenticated(): Promise<boolean> {
+  if (cachedAuthed && Date.now() - cachedAuthed.at < 60_000) return cachedAuthed.ok;
+  const session = await fetchCloudSession();
+  const ok = Boolean(session.configured && session.user);
+  cachedAuthed = { ok, at: Date.now() };
+  if (session.user?.id) {
+    await ensureAccountIsolation(session.user.id);
+  }
+  return ok;
+}
 
 export function hydrateSyncQueue(): void {
   try {
@@ -19,14 +40,28 @@ export function hydrateSyncQueue(): void {
   }
 }
 
+export function scheduleAutoSync(delayMs = AUTO_SYNC_DEBOUNCE_MS): void {
+  if (typeof window === "undefined" || !navigator.onLine) return;
+  if (autoSyncTimer) clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(() => {
+    autoSyncTimer = undefined;
+    if (!navigator.onLine || useSyncQueue.getState().syncing) return;
+    void isCloudAuthenticated().then((authed) => {
+      if (authed) void syncWithCloud().catch(() => undefined);
+    });
+  }, delayMs);
+}
+
 export function markPendingSync(): void {
-  if (typeof navigator === "undefined" || navigator.onLine) return;
   const next = useSyncQueue.getState().pending + 1;
   useSyncQueue.setState({ pending: next });
   try {
     localStorage.setItem(PENDING_SYNC_KEY, String(next));
   } catch {
     /* ignore */
+  }
+  if (typeof navigator !== "undefined" && navigator.onLine) {
+    scheduleAutoSync();
   }
 }
 
@@ -47,7 +82,93 @@ export async function fetchCloudSession(): Promise<{ configured: boolean; user: 
   }
 }
 
+/** Wipes local Dexie tables only on explicit account switch or Reset. */
+export async function clearLocalDatabase(): Promise<void> {
+  await db.transaction("rw", db.tables, async () => {
+    for (const tbl of db.tables) {
+      await tbl.clear();
+    }
+  });
+  try {
+    localStorage.removeItem(LAST_SYNC_KEY);
+    localStorage.setItem(PENDING_SYNC_KEY, "0");
+  } catch {
+    /* ignore */
+  }
+  useSyncQueue.setState({ pending: 0 });
+}
+
+/** Prevents leaking Account A's Dexie data when signing into Account B. */
+export async function ensureAccountIsolation(userId: string): Promise<void> {
+  if (!userId) return;
+  try {
+    const prev = localStorage.getItem(CLOUD_UID_KEY);
+    if (prev && prev !== userId) {
+      await clearLocalDatabase();
+    }
+    localStorage.setItem(CLOUD_UID_KEY, userId);
+    cachedAuthed = { ok: true, at: Date.now() };
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearSyncSession(): void {
+  cachedAuthed = { ok: false, at: Date.now() };
+  if (autoSyncTimer) {
+    clearTimeout(autoSyncTimer);
+    autoSyncTimer = undefined;
+  }
+  try {
+    localStorage.removeItem(CLOUD_UID_KEY);
+    localStorage.removeItem(LAST_SYNC_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * Safe storage hygiene after a confirmed cloud sync:
+ * 1) Hard-deletes tombstones (`deletedAt`) older than 30 days only if already synced (`deletedAt < lastSyncAt`).
+ * 2) Prunes orphaned `noteEmbeddings` and `noteSnapshots` whose parent note no longer exists/is deleted.
+ */
+export async function pruneSyncedLocalCaches(lastSyncAt: number): Promise<void> {
+  if (lastSyncAt <= 0) return;
+  try {
+    const lastPrune = Number(localStorage.getItem(LAST_PRUNE_KEY) ?? "0") || 0;
+    if (Date.now() - lastPrune < PRUNE_INTERVAL_MS) return;
+
+    const cutoff = Math.min(lastSyncAt, Date.now() - TOMBSTONE_MAX_AGE_MS);
+    for (const tableName of TABLE_NAMES) {
+      const tbl = db.table(tableName);
+      const rows = (await tbl.toArray()) as Array<{ id?: string; deletedAt?: number | null }>;
+      const expiredIds = rows
+        .filter((r) => typeof r.deletedAt === "number" && r.deletedAt > 0 && r.deletedAt < cutoff && r.id)
+        .map((r) => String(r.id));
+      if (expiredIds.length > 0) {
+        await tbl.bulkDelete(expiredIds);
+      }
+    }
+
+    const activeNotes = await db.notes.toArray();
+    const activeNoteIds = new Set(activeNotes.filter((n) => !n.deletedAt).map((n) => n.id));
+
+    const embeddings = await db.noteEmbeddings.toArray();
+    const deadEmbeds = embeddings.filter((e) => !activeNoteIds.has(e.id)).map((e) => e.id);
+    if (deadEmbeds.length > 0) await db.noteEmbeddings.bulkDelete(deadEmbeds);
+
+    const snaps = await db.noteSnapshots.toArray();
+    const deadSnaps = snaps.filter((s) => !activeNoteIds.has(s.noteId)).map((s) => s.id);
+    if (deadSnaps.length > 0) await db.noteSnapshots.bulkDelete(deadSnaps);
+
+    localStorage.setItem(LAST_PRUNE_KEY, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+}
+
 export async function syncWithCloud(): Promise<{ pushed: number; pulled: number; needsSchema?: boolean }> {
+  if (useSyncQueue.getState().syncing) return { pushed: 0, pulled: 0 };
   useSyncQueue.setState({ syncing: true });
   try {
     const since = Number(localStorage.getItem(LAST_SYNC_KEY) ?? "0") || 0;
@@ -78,16 +199,17 @@ export async function syncWithCloud(): Promise<{ pushed: number; pulled: number;
     }
 
     let pushed = 0;
-    if (changes.length > 0) {
+    for (let i = 0; i < changes.length; i += BATCH_SIZE) {
+      const batch = changes.slice(i, i + BATCH_SIZE);
       const pushRes = await fetch("/api/sync", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ changes: changes.slice(0, 500) }),
+        body: JSON.stringify({ changes: batch }),
       });
       if (!pushRes.ok) throw new Error("Cloud push failed");
       const pushJson = (await pushRes.json()) as { count?: number; needsSchema?: boolean };
       if (pushJson.needsSchema) return { pushed: 0, pulled: 0, needsSchema: true };
-      pushed = pushJson.count ?? 0;
+      pushed += pushJson.count ?? 0;
     }
 
     const pullRes = await fetch(`/api/sync?since=${since}`, { cache: "no-store" });
@@ -114,9 +236,11 @@ export async function syncWithCloud(): Promise<{ pushed: number; pulled: number;
       });
     }
 
-    localStorage.setItem(LAST_SYNC_KEY, String(pullJson.syncedAt ?? Date.now()));
+    const syncedAt = pullJson.syncedAt ?? Date.now();
+    localStorage.setItem(LAST_SYNC_KEY, String(syncedAt));
     localStorage.setItem(PENDING_SYNC_KEY, "0");
     useSyncQueue.setState({ pending: 0 });
+    void pruneSyncedLocalCaches(syncedAt);
     return { pushed, pulled };
   } finally {
     useSyncQueue.setState({ syncing: false });
