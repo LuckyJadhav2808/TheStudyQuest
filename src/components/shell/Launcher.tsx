@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Drawer } from "vaul";
 import { useFlags } from "@/core/flags";
 import { GROUPS, type NavItem } from "./nav";
@@ -17,8 +17,12 @@ export function Launcher() {
   const groups = GROUPS.filter((g) => g.items.length && (launcher === "all" || g.id === launcher));
   const close = useCallback(() => set({ launcher: null }), [set]);
 
+  const prevPathRef = useRef(pathname);
   useEffect(() => {
-    set({ launcher: null });
+    if (prevPathRef.current !== pathname) {
+      prevPathRef.current = pathname;
+      set({ launcher: null });
+    }
   }, [pathname, set]);
 
   useEffect(() => {

@@ -52,6 +52,38 @@ import { fixMarkdownSpelling, getCachedSpellchecker, ignoreSpellWord } from "@/l
 
 type Mode = "rich" | "source" | "preview";
 
+/** Inserts Markdown into TipTap while converting GitHub-style `> [!KIND]` callouts into Callout nodes. */
+function insertMarkdownWithCallouts(ed: NonNullable<ReturnType<typeof useEditor>>, text: string, atEnd = false): void {
+  const insert = (chunk: string, isHtml = false) => {
+    const chain = ed.chain().focus();
+    if (atEnd) chain.setTextSelection(ed.state.doc.content.size);
+    if (isHtml) chain.insertContent(chunk).run();
+    else chain.insertContent(chunk, { contentType: "markdown" }).run();
+  };
+  const calloutRe = /(?:^|\n)>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*\n((?:>\s*.*(?:\n|$))+)/gi;
+  if (!calloutRe.test(text)) {
+    insert(text);
+    return;
+  }
+  calloutRe.lastIndex = 0;
+  let last = 0;
+  let match: RegExpExecArray | null;
+  while ((match = calloutRe.exec(text)) !== null) {
+    const before = text.slice(last, match.index).trim();
+    if (before) insert(before);
+    const kind = match[1].toLowerCase();
+    const body = match[2]
+      .split("\n")
+      .map((l) => l.replace(/^>\s?/, ""))
+      .join("<br />")
+      .trim();
+    insert(`<div class="callout callout-${kind}" data-callout="${kind}"><p>${body}</p></div><p></p>`, true);
+    last = match.index + match[0].length;
+  }
+  const rest = text.slice(last).trim();
+  if (rest) insert(rest);
+}
+
 export function NoteEditor({
   note,
   folderName,
@@ -321,30 +353,7 @@ export function NoteEditor({
             /\$[^$\n]+\$/.test(text));
         if (looksLikeMarkdown && editorRef.current) {
           event.preventDefault();
-          const calloutRe = /(?:^|\n)>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*\n((?:>\s*.*(?:\n|$))+)/gi;
-          if (calloutRe.test(text)) {
-            calloutRe.lastIndex = 0;
-            let last = 0;
-            let match: RegExpExecArray | null;
-            while ((match = calloutRe.exec(text)) !== null) {
-              const before = text.slice(last, match.index).trim();
-              if (before) editorRef.current.commands.insertContent(before, { contentType: "markdown" });
-              const kind = match[1].toLowerCase();
-              const body = match[2]
-                .split("\n")
-                .map((l) => l.replace(/^>\s?/, ""))
-                .join("<br />")
-                .trim();
-              editorRef.current.commands.insertContent(
-                `<div class="callout callout-${kind}" data-callout="${kind}"><p>${body}</p></div><p></p>`
-              );
-              last = match.index + match[0].length;
-            }
-            const rest = text.slice(last).trim();
-            if (rest) editorRef.current.commands.insertContent(rest, { contentType: "markdown" });
-          } else {
-            editorRef.current.commands.insertContent(text, { contentType: "markdown" });
-          }
+          insertMarkdownWithCallouts(editorRef.current, text);
           return true;
         }
         return false;
@@ -430,14 +439,29 @@ export function NoteEditor({
     setAiPct(null);
     setAiStatus("");
     try {
-      const before = content;
+      const before = mode === "rich" && editor ? editor.getMarkdown() : content;
       void saveNoteSnapshot(note.id, note.title, before);
-      const r = await runAiAction(action, { ...note, content }, (pct, status) => {
+      const r = await runAiAction(action, { ...note, content: before }, (pct, status) => {
         setAiPct(pct);
         if (status) setAiStatus(status);
       });
       if (r.content) {
-        setBoth(r.content);
+        const isAppend = r.content.startsWith(before) && r.content.length > before.length;
+        if (mode === "rich" && editor && isAppend) {
+          const appended = r.content.slice(before.length).trimStart();
+          insertMarkdownWithCallouts(editor, appended, true);
+          requestAnimationFrame(() => {
+            canvasRef.current?.scrollTo({ top: canvasRef.current.scrollHeight, behavior: "smooth" });
+          });
+        } else {
+          setBoth(r.content);
+          if (isAppend) {
+            requestAnimationFrame(() => {
+              if (src.current) src.current.scrollTop = src.current.scrollHeight;
+              canvasRef.current?.scrollTo({ top: canvasRef.current.scrollHeight, behavior: "smooth" });
+            });
+          }
+        }
         setPendingAiReview({ before, label: r.message });
         strobiSay(r.message, "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
       } else strobiSay(r.message, "tip");
