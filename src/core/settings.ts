@@ -32,6 +32,12 @@ export const updateSettings = (p: Partial<Settings>) => settingsRepo.patch(p);
 export function getCachedLocalAiTier(): "compact" | "high" {
   return cachedSettings?.localAiTier ?? "compact";
 }
+export function getCachedAiProvider(): "local" | "puter" {
+  return cachedSettings?.aiProvider ?? "local";
+}
+export function getCachedPuterModel(): string {
+  return cachedSettings?.puterModel ?? "gpt-4o-mini";
+}
 
 /** Creates the guest profile rows on first launch. */
 export async function ensureProfile(): Promise<void> {

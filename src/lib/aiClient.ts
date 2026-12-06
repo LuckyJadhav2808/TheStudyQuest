@@ -1,5 +1,8 @@
 "use client";
+import { db } from "@/core/db";
+import { getCachedAiProvider, getCachedPuterModel } from "@/core/settings";
 import { runLocalAi, type LocalAiMode } from "@/lib/localAi";
+import { getPuterStatus, streamPuterChat } from "@/lib/puterAi";
 import { extractTopics, generateLocalStudyQuestion } from "@/lib/localNlp";
 import { solveNaturalMathPrompt } from "@/lib/mathSolver";
 import { searchNotesContext } from "@/lib/notesRag";
@@ -31,10 +34,24 @@ function pickMode(prompt: string, system?: string): LocalAiMode {
   return "qa";
 }
 
+async function resolveCloudProvider(): Promise<{ provider: "local" | "puter"; model: string }> {
+  try {
+    const row = await db.settings.get("main");
+    return {
+      provider: row?.aiProvider ?? getCachedAiProvider(),
+      model: row?.puterModel ?? getCachedPuterModel(),
+    };
+  } catch {
+    return { provider: getCachedAiProvider(), model: getCachedPuterModel() };
+  }
+}
+
 async function buildTransformerReply(
   prompt: string,
   system?: string,
-  onProgress?: (pct: number, status?: string) => void
+  onProgress?: (pct: number, status?: string) => void,
+  onChunk?: (full: string) => void,
+  signal?: AbortSignal
 ): Promise<string> {
   const clean = prompt.trim();
   if (!clean) return "Share a topic, excerpt, or question and the local transformer will analyse it.";
@@ -56,6 +73,37 @@ async function buildTransformerReply(
 
   const topics = extractTopics(clean, 4);
   const mode = pickMode(clean, system);
+
+  const { provider, model } = await resolveCloudProvider();
+  if (provider === "puter" && typeof navigator !== "undefined" && navigator.onLine) {
+    try {
+      const status = await getPuterStatus();
+      if (status.signedIn) {
+        const sysPrompt =
+          system ||
+          "You are StudyQuest's concise study assistant. Format output in clean Markdown directly (no wrapping ```markdown fences).";
+        const userPrompt = contextBlock ? `${clean}${contextBlock}` : clean;
+        const out = await streamPuterChat(
+          [
+            { role: "system", content: sysPrompt },
+            { role: "user", content: userPrompt },
+          ],
+          { model, signal, onChunk }
+        );
+        if (out.trim()) {
+          const refs = noteHits.length
+            ? `\n\n**From your notes:** ${noteHits.map((h) => `[${h.title}](#peek-note-${h.noteId})`).join(", ")}`
+            : wiki
+              ? `\n\n**Reference:** [${wiki.title}](${wiki.url})`
+              : "";
+          return `${out}${refs}`;
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") throw err;
+      console.warn("[StudyQuest AI] Puter Cloud AI unavailable, falling back to local model:", err);
+    }
+  }
 
   try {
     const out = await runLocalAi(
@@ -98,11 +146,17 @@ export async function streamAI(
   if (opts.signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const last = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
   try {
-    opts.onChunk?.("Thinking with on-device transformer...");
-    const full = await buildTransformerReply(last, opts.system, (pct, status) => {
-      opts.onProgress?.(pct);
-      if (pct < 100) opts.onChunk?.(status ? `${status} (${pct}%)` : `Loading local AI… ${pct}%`);
-    });
+    opts.onChunk?.("Thinking...");
+    const full = await buildTransformerReply(
+      last,
+      opts.system,
+      (pct, status) => {
+        opts.onProgress?.(pct);
+        if (pct < 100) opts.onChunk?.(status ? `${status} (${pct}%)` : `Loading local AI… ${pct}%`);
+      },
+      opts.onChunk,
+      opts.signal
+    );
     if (opts.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     opts.onChunk?.(full);
     try {

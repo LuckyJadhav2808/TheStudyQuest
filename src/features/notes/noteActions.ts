@@ -1,11 +1,18 @@
 "use client";
 import { emit } from "@/core/events";
+import { db } from "@/core/db";
+import { getCachedAiProvider } from "@/core/settings";
 import { flashcardsRepo, notesRepo } from "@/core/repos";
 import type { Note } from "@/core/types";
+import { askAI } from "@/lib/aiClient";
+import { getPuterStatus } from "@/lib/puterAi";
 import { runLocalAi } from "@/lib/localAi";
 import { extractTopics } from "@/lib/localNlp";
 import { renderCachedDiagramSvg, normalizeDiagramLang } from "@/lib/diagramCache";
 import { renderMarkdown, mdToText } from "@/lib/markdown";
+import { pdfToFullMarkdown, summarizePdfToMarkdown } from "@/lib/pdfSections";
+import { formatExtractiveNotes } from "@/lib/textRank";
+import { fetchWikiTopicNotes } from "@/lib/wikiContext";
 import { downloadBlob } from "@/lib/utils";
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
@@ -248,10 +255,22 @@ export async function copyCleanHtml(note: Note): Promise<void> {
   }
 }
 
-export async function importMarkdownFiles(files: FileList | File[]): Promise<string | null> {
+export async function importMarkdownFiles(
+  files: FileList | File[],
+  pdfMode: "full" | "summary" = "summary"
+): Promise<string | null> {
   let lastId: string | null = null;
   for (const f of Array.from(files)) {
-    if (f.size > MAX_IMPORT_BYTES) continue;
+    const isPdf = /\.pdf$/i.test(f.name);
+    if (f.size > (isPdf ? 15 * 1024 * 1024 : MAX_IMPORT_BYTES)) continue;
+    if (isPdf) {
+      const { title, markdown } =
+        pdfMode === "full" ? await pdfToFullMarkdown(f) : await summarizePdfToMarkdown(f);
+      const n = await notesRepo.add({ title, content: markdown, tags: ["imported", "pdf"] });
+      emit("note.created", { title });
+      lastId = n.id;
+      continue;
+    }
     const isHtml = /\.(html?|xhtml)$/i.test(f.name);
     const isMd = /\.(md|markdown|txt)$/i.test(f.name);
     if (!isHtml && !isMd) continue;
@@ -453,8 +472,20 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
 </html>`;
   downloadBlob(`${base}.html`, html, "text/html;charset=utf-8");
 }
-export type AiAction = "summary" | "short_notes" | "diagram" | "flashcards" | "quiz" | "eli5" | "advanced" | "beautify";
+export type AiAction =
+  | "instant_notes"
+  | "topic_notes"
+  | "summary"
+  | "short_notes"
+  | "diagram"
+  | "flashcards"
+  | "quiz"
+  | "eli5"
+  | "advanced"
+  | "beautify";
 export const AI_ACTIONS: { id: AiAction; label: string }[] = [
+  { id: "instant_notes", label: "Fast summary (Instant)" },
+  { id: "topic_notes", label: "Topic / Syllabus → Notes" },
   { id: "summary", label: "Summarise" },
   { id: "short_notes", label: "Short notes" },
   { id: "diagram", label: "Make diagram" },
@@ -495,7 +526,35 @@ export async function runAiAction(
   if (!src.trim() && action !== "beautify") {
     return { content: null, message: "Add some note text first so AI has material to work with." };
   }
+  const useCloud = await (async () => {
+    if (typeof navigator === "undefined" || !navigator.onLine) return false;
+    const row = await db.settings.get("main").catch(() => null);
+    const provider = row?.aiProvider ?? getCachedAiProvider();
+    if (provider !== "puter") return false;
+    const st = await getPuterStatus();
+    return st.signedIn;
+  })();
+
   switch (action) {
+    case "instant_notes": {
+      const extracted = formatExtractiveNotes([{ heading: note.title || "Key Takeaways", text: mdToText(src) }], 4);
+      if (!extracted.trim()) {
+        return { content: null, message: "Add a few sentences first for instant extractive summary." };
+      }
+      return { content: `${note.content}\n\n## Instant Summary (TextRank)\n\n${extracted}\n`, message: "Instant TextRank summary added" };
+    }
+    case "topic_notes": {
+      const query = src.trim() || note.title;
+      const wikiNotes = await fetchWikiTopicNotes(query);
+      if (wikiNotes) {
+        return { content: `${note.content}\n\n${wikiNotes}\n`, message: "Topic notes generated (Wikipedia + TextRank)" };
+      }
+      if (useCloud) {
+        const cloud = await askAI(`Create concise, exam-ready Markdown notes with ### Imp Points, ### Remember This, and bullet points for:\n\n${query}`);
+        if (cloud.trim()) return { content: `${note.content}\n\n${cloud}\n`, message: "Topic notes generated (Cloud AI)" };
+      }
+      return { content: null, message: "Connect online (Wikipedia) or enable Cloud AI to expand bare topic names." };
+    }
     case "flashcards": {
       const cards = buildLocalCards(note);
       for (const c of cards) await flashcardsRepo.add({ front: c.front, back: c.back, noteId: note.id, due: Date.now() });
@@ -505,20 +564,28 @@ export async function runAiAction(
       return { content: beautifyLocally(note.content), message: "Formatting cleaned (Local)" };
     }
     case "summary": {
-      const local = await runLocalAi(src, "summarize", onProgress);
+      const local = useCloud
+        ? await askAI(`Summarize this study note into 3-5 crisp Markdown bullet points with **bold** key terms:\n\n${src}`)
+        : await runLocalAi(src, "summarize", onProgress);
       return { content: `${note.content}\n\n## AI summary\n\n${local}\n`, message: "Summary added" };
     }
     case "short_notes": {
-      const notes = await runLocalAi(src, "short_notes", onProgress);
+      const notes = useCloud
+        ? await askAI(`Turn this into compact revision short notes with ### Key takeaways, concise bullets, and **bold** terms:\n\n${src}`)
+        : await runLocalAi(src, "short_notes", onProgress);
       return { content: `${note.content}\n\n## Short notes\n\n${notes}\n`, message: "Short notes added" };
     }
     case "diagram": {
-      const diagram = await runLocalAi(src, "diagram", onProgress);
+      const diagram = useCloud
+        ? await askAI(`Convert this into a valid Mermaid flowchart inside a \`\`\`mermaid code block using flowchart TD. Quote node labels like A["Step"]. Output ONLY the \`\`\`mermaid block:\n\n${src}`)
+        : await runLocalAi(src, "diagram", onProgress);
       return { content: `${note.content}\n\n## Concept diagram\n\n${diagram}\n`, message: "Mermaid diagram added" };
     }
     case "quiz": {
       try {
-        const quizMd = await runLocalAi(src, "quiz", onProgress);
+        const quizMd = useCloud
+          ? await askAI(`Write 5 active-recall study questions as a numbered list, followed by a ### Answers numbered list:\n\n${src}`)
+          : await runLocalAi(src, "quiz", onProgress);
         if (quizMd.trim()) {
           return { content: `${note.content}\n\n## Quick quiz\n\n${quizMd}\n`, message: "Quiz generated" };
         }
@@ -531,10 +598,18 @@ export async function runAiAction(
       return { content: `${note.content}\n\n## Quick quiz (Local NLP)\n\n${qs}\n\n### Answers\n\n${ans}\n`, message: "Quiz generated (Local NLP)" };
     }
     case "eli5": {
-      const local = await runLocalAi(src, "eli5", onProgress);
+      const local = useCloud
+        ? await askAI(`Explain this simply for a student in plain language, followed by a 1-sentence concrete analogy:\n\n${src}`)
+        : await runLocalAi(src, "eli5", onProgress);
       return { content: `${note.content}\n\n## Explained simply\n\n${local}\n`, message: "Simple explanation added" };
     }
     case "advanced": {
+      if (useCloud) {
+        const deep = await askAI(`Provide an advanced, exam-depth explanation covering edge cases, trade-offs, and key mechanisms:\n\n${src}`);
+        if (deep.trim()) {
+          return { content: `${note.content}\n\n## Going deeper\n\n${deep}\n`, message: "Deep-dive explanation added" };
+        }
+      }
       const topics = extractTopics(src, 5);
       const list = topics.map((t) => `- **${t}:** Edge cases, trade-offs, and real-world constraints.`).join("\n");
       return { content: `${note.content}\n\n## Going deeper (Local AI)\n\n${list || "- Explore edge cases and formal proofs."}\n`, message: "Deep-dive prompts added (Local NLP)" };

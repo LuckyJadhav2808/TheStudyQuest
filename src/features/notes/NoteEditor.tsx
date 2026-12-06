@@ -83,6 +83,8 @@ export function NoteEditor({
   const [mermaid, setMermaid] = useState(false);
   const [markmapOpen, setMarkmapOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [pendingPdf, setPendingPdf] = useState<File | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [snapshots, setSnapshots] = useState<NoteSnapshot[]>([]);
   const [pendingAiReview, setPendingAiReview] = useState<{ before: string; label: string } | null>(null);
@@ -916,8 +918,8 @@ export function NoteEditor({
         <div className="flex shrink-0 items-center gap-1.5 ml-auto">
           {!locked && (
             <label
-              aria-label="Import HTML, Word, or Markdown into note"
-              title="Import .docx, .html, or .md into this note"
+              aria-label="Import PDF, Word, HTML, or Markdown into note"
+              title="Import .pdf, .docx, .html, or .md into this note"
               className="chip !min-h-7 cursor-pointer !px-2.5 text-xs font-bold bg-surface hover:border-ink inline-flex items-center gap-1"
             >
               <UploadSimple size={13} weight="bold" />
@@ -925,13 +927,18 @@ export function NoteEditor({
               <input
                 type="file"
                 hidden
-                accept=".docx,.html,.htm,.md,.markdown,.txt"
+                accept=".pdf,.docx,.html,.htm,.md,.markdown,.txt"
                 onChange={async (e) => {
                   const file = e.target.files?.[0];
                   e.target.value = "";
                   if (!file) return;
-                  if (file.size > 5 * 1024 * 1024) {
-                    strobiSay("File is too large (5 MB max).", "error");
+                  const isPdf = /\.pdf$/i.test(file.name);
+                  if (file.size > (isPdf ? 15 : 5) * 1024 * 1024) {
+                    strobiSay(`File is too large (${isPdf ? "15" : "5"} MB max).`, "error");
+                    return;
+                  }
+                  if (isPdf) {
+                    setPendingPdf(file);
                     return;
                   }
                   const isDocx = /\.docx$/i.test(file.name);
@@ -1450,6 +1457,70 @@ export function NoteEditor({
           }
         }}
       />
+
+      <Modal open={pendingPdf !== null} onClose={() => !pdfBusy && setPendingPdf(null)} title="Import PDF">
+        <div className="space-y-3">
+          <p className="text-xs text-muted">
+            Choose how to convert <span className="font-bold text-fg">{pendingPdf?.name}</span> into note content:
+          </p>
+          <div className="grid gap-2">
+            <button
+              type="button"
+              disabled={pdfBusy}
+              onClick={async () => {
+                if (!pendingPdf) return;
+                setPdfBusy(true);
+                try {
+                  const { pdfToFullMarkdown } = await import("@/lib/pdfSections");
+                  const { markdown } = await pdfToFullMarkdown(pendingPdf);
+                  if (mode === "rich" && editor) {
+                    editor.chain().focus().insertContent(markdown, { contentType: "markdown" }).run();
+                  } else {
+                    insertSource(`\n${markdown}\n`);
+                  }
+                  strobiSay(`Converted ${pendingPdf.name} to full Markdown`, "tip");
+                  setPendingPdf(null);
+                } catch {
+                  strobiSay("Could not read PDF.", "error");
+                } finally {
+                  setPdfBusy(false);
+                }
+              }}
+              className="flex flex-col items-start gap-0.5 rounded-2xl border border-line/60 bg-surface p-3 text-left hover:border-border-strong hover:bg-surface-2 transition"
+            >
+              <span className="text-xs font-extrabold text-fg">Full Markdown (1:1)</span>
+              <span className="text-[11px] text-muted">Preserves headings, bullets, paragraphs, and code blocks</span>
+            </button>
+            <button
+              type="button"
+              disabled={pdfBusy}
+              onClick={async () => {
+                if (!pendingPdf) return;
+                setPdfBusy(true);
+                try {
+                  const { summarizePdfToMarkdown } = await import("@/lib/pdfSections");
+                  const { markdown } = await summarizePdfToMarkdown(pendingPdf);
+                  if (mode === "rich" && editor) {
+                    editor.chain().focus().insertContent(markdown, { contentType: "markdown" }).run();
+                  } else {
+                    insertSource(`\n${markdown}\n`);
+                  }
+                  strobiSay(`Summarized ${pendingPdf.name} into study notes`, "tip");
+                  setPendingPdf(null);
+                } catch {
+                  strobiSay("Could not summarize PDF.", "error");
+                } finally {
+                  setPdfBusy(false);
+                }
+              }}
+              className="flex flex-col items-start gap-0.5 rounded-2xl border border-line/60 bg-surface p-3 text-left hover:border-border-strong hover:bg-surface-2 transition"
+            >
+              <span className="text-xs font-extrabold text-fg">Summarized Study Notes (TextRank)</span>
+              <span className="text-[11px] text-muted">Extracts top key sentences per section + Remember This callout</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal open={templatesOpen} onClose={() => setTemplatesOpen(false)} title="Study Note Templates">
         <div className="grid gap-2">

@@ -15,12 +15,13 @@ import { useUI } from "@/components/shell/ui-store";
 import { DEFAULT_FLAGS, useFlags, type FlagName } from "@/core/flags";
 import { updateSettings, useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
-import type { LocalAiTier, SurfaceStyle, ThemeName } from "@/core/types";
+import type { AiProvider, LocalAiTier, SurfaceStyle, ThemeName } from "@/core/types";
 import { strobiSay } from "@/features/strobi/toast";
 import { playSfx } from "@/lib/audio";
 import { switchSurfaceWithRipple, switchThemeWithRipple } from "@/lib/themeRipple";
 import { clearSyncSession, fetchCloudSession, syncWithCloud, type CloudUser } from "@/lib/cloudSync";
 import { hasWebGpuSupport, isLocalAiLoaded, preloadLocalAi, unloadLocalAi, verifyLocalAiCache } from "@/lib/localAi";
+import { getPuterStatus, PUTER_MODELS, signInPuter, signOutPuter, type PuterStatus } from "@/lib/puterAi";
 import { startDesktopTour } from "@/lib/tour";
 import { SeededAvatar } from "@/components/illustrations/SeededAvatar";
 import { Illustration } from "@/components/illustrations/Illustration";
@@ -62,6 +63,8 @@ export function SettingsPage() {
   const [dlBusy, setDlBusy] = useState(false);
   const [dlPct, setDlPct] = useState(0);
   const [dlStatus, setDlStatus] = useState("");
+  const [puterStatus, setPuterStatus] = useState<PuterStatus>({ signedIn: false });
+  const [puterBusy, setPuterBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   const refreshAiStatus = async () => {
@@ -80,6 +83,7 @@ export function SettingsPage() {
       setCloudConfigured(r.configured);
       setCloudUser(r.user);
     });
+    void getPuterStatus().then(setPuterStatus);
   }, []);
 
   const persist = (patch: Partial<typeof s>) => {
@@ -417,10 +421,122 @@ export function SettingsPage() {
 
             {tab === "ai" && (() => {
               const tier: LocalAiTier = s.localAiTier ?? "compact";
+              const aiProvider: AiProvider = s.aiProvider ?? "local";
+              const puterModel = s.puterModel ?? "gpt-4o-mini";
               const tierCache = cacheMap[tier];
               const isHigh = tier === "high";
               return (
                 <div className="flex max-w-xl flex-col gap-4 py-2">
+                  <div className="tile flex flex-col gap-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-extrabold">AI Engine</p>
+                        <p className="text-[11px] text-muted">
+                          Use Cloud AI (Puter · Free, zero local RAM) when online, with On-Device Local AI as automatic offline fallback.
+                        </p>
+                      </div>
+                      <Segmented<AiProvider>
+                        value={aiProvider}
+                        onChange={(next) => {
+                          void updateSettings({ aiProvider: next });
+                          strobiSay(
+                            next === "puter"
+                              ? puterStatus.signedIn
+                                ? "Switched to Cloud AI (Puter · Free)"
+                                : "Switched to Cloud AI — sign in with Puter below to activate"
+                              : "Switched to On-Device Local AI",
+                            "tip"
+                          );
+                        }}
+                        options={[
+                          { value: "local", label: "On-Device Local" },
+                          { value: "puter", label: "Cloud AI (Puter · Free)" },
+                        ]}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="tile flex flex-col gap-3 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-xs font-extrabold">Puter Cloud Account (Free · No API Key)</p>
+                          <span
+                            className={`pill text-[11px] font-extrabold ${
+                              puterStatus.signedIn
+                                ? "bg-[var(--success-tint)] text-[var(--success-text)]"
+                                : "bg-surface-2 text-muted"
+                            }`}
+                          >
+                            {puterStatus.signedIn ? `Connected${puterStatus.username ? ` · @${puterStatus.username}` : ""}` : "Not Connected"}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-muted mt-0.5">
+                          Create or sign into a free Puter account to run Gemini, GPT-4o mini, Claude, or DeepSeek in the cloud.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {puterStatus.signedIn ? (
+                          <button
+                            type="button"
+                            disabled={puterBusy}
+                            onClick={async () => {
+                              setPuterBusy(true);
+                              await signOutPuter();
+                              setPuterStatus({ signedIn: false });
+                              if (aiProvider === "puter") void updateSettings({ aiProvider: "local" });
+                              setPuterBusy(false);
+                              strobiSay("Signed out of Puter Cloud AI.", "tip");
+                            }}
+                            className="btn btn-sm text-xs"
+                          >
+                            Sign out
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={puterBusy}
+                            onClick={async () => {
+                              setPuterBusy(true);
+                              try {
+                                const st = await signInPuter();
+                                setPuterStatus(st);
+                                if (st.signedIn) {
+                                  void updateSettings({ aiProvider: "puter" });
+                                  strobiSay(`Connected Puter AI${st.username ? ` as @${st.username}` : ""}!`, "tip");
+                                }
+                              } catch (err) {
+                                strobiSay(err instanceof Error ? err.message : "Could not sign in to Puter.", "error");
+                              }
+                              setPuterBusy(false);
+                            }}
+                            className="btn btn-lime btn-sm text-xs"
+                          >
+                            {puterBusy ? "Connecting…" : "Create Account / Sign in with Puter"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-line/30">
+                      <label htmlFor="puter-model-select" className="text-[11px] font-bold text-muted">
+                        Cloud Model
+                      </label>
+                      <select
+                        id="puter-model-select"
+                        aria-label="Puter cloud AI model"
+                        value={puterModel}
+                        onChange={(e) => void updateSettings({ puterModel: e.target.value })}
+                        className="rounded-full border border-line bg-surface px-3 py-1 text-xs font-bold text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                      >
+                        {PUTER_MODELS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
                   <div className="flex items-center gap-3 rounded-2xl border border-line/40 bg-[var(--domain-notes-tint)]/50 p-4">
                     <Illustration name="sparkles-ai" tone="notes" className="w-12 h-10 shrink-0" />
                     <div className="min-w-0 flex-1">
