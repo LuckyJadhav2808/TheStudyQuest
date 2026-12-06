@@ -639,14 +639,24 @@ export function SettingsPage() {
                             setDlPct(1);
                             setDlStatus(`Starting ${isHigh ? "Gemma-3-270M" : "SmolLM2-135M"} worker…`);
                             try {
-                              await preloadLocalAi((pct, status) => {
+                              const res = await preloadLocalAi((pct, status) => {
                                 setDlPct(pct);
                                 if (status) setDlStatus(status);
                               }, tier);
                               setDlPct(100);
-                              setDlStatus(`${isHigh ? "Gemma-3-270M" : "SmolLM2-135M"} ready offline`);
+                              const fellBack = tier === "high" && res.tier === "compact";
+                              setDlStatus(
+                                fellBack
+                                  ? "WebGPU unavailable — SmolLM2-135M (Compact) ready offline"
+                                  : `${isHigh ? "Gemma-3-270M" : "SmolLM2-135M"} ready offline`
+                              );
                               await refreshAiStatus();
-                              strobiSay(`${isHigh ? "High" : "Compact"} local AI cached and ready offline!`, "tip");
+                              strobiSay(
+                                fellBack
+                                  ? "WebGPU unavailable on this device — cached Compact (SmolLM2-135M) offline instead."
+                                  : `${isHigh ? "High" : "Compact"} local AI cached and ready offline!`,
+                                "tip"
+                              );
                             } catch (err) {
                               setDlStatus("");
                               strobiSay(err instanceof Error ? err.message : "Could not download local AI model.", "error");

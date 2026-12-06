@@ -134,13 +134,28 @@ export async function isLocalAiCached(tier?: LocalAiTier): Promise<boolean> {
   return info.cached;
 }
 
+/** Requests persistent browser storage so cached model weights are not silently evicted. */
+export async function ensurePersistentStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator === "undefined" || !navigator.storage?.persist) return false;
+    if (await navigator.storage.persisted?.()) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+}
+
 /** Pre-downloads and warms up the quantized Transformer model for the selected tier. */
 export async function preloadLocalAi(
   onProgress?: (pct: number, status?: string) => void,
   tier?: LocalAiTier
-): Promise<void> {
+): Promise<{ tier: LocalAiTier; persisted: boolean }> {
   const targetTier = await resolveActiveTier(tier);
-  await runLocalAi("", "warmup", onProgress, targetTier);
+  const [persisted, res] = await Promise.all([
+    ensurePersistentStorage(),
+    runLocalAiRaw("", "warmup", onProgress, targetTier),
+  ]);
+  return { tier: res.tier, persisted };
 }
 
 /** Runs quantized in-browser Transformer inference inside a lazy, auto-unloading Web Worker. */
@@ -150,6 +165,16 @@ export async function runLocalAi(
   onProgress?: (pct: number, status?: string) => void,
   tier?: LocalAiTier
 ): Promise<string> {
+  const res = await runLocalAiRaw(text, mode, onProgress, tier);
+  return res.summary;
+}
+
+async function runLocalAiRaw(
+  text: string,
+  mode: LocalAiMode = "summarize",
+  onProgress?: (pct: number, status?: string) => void,
+  tier?: LocalAiTier
+): Promise<{ summary: string; tier: LocalAiTier }> {
   const targetTier = await resolveActiveTier(tier);
   return new Promise((resolve, reject) => {
     const w = getWorker(targetTier);
@@ -169,14 +194,16 @@ export async function runLocalAi(
       reject(new Error(msg));
     };
     const handle = (
-      e: MessageEvent<{ id: string; type: string; progress?: number; status?: string; summary?: string; error?: string }>
+      e: MessageEvent<{ id: string; type: string; progress?: number; status?: string; summary?: string; tier?: LocalAiTier; error?: string }>
     ) => {
       if (e.data.id !== id) return;
       if (e.data.type === "progress" && typeof e.data.progress === "number") {
         onProgress?.(e.data.progress, e.data.status);
       } else if (e.data.type === "done") {
+        const actualTier = e.data.tier ?? targetTier;
+        loadedTier = actualTier;
         cleanup();
-        resolve(e.data.summary ?? "");
+        resolve({ summary: e.data.summary ?? "", tier: actualTier });
       } else if (e.data.type === "error") {
         cleanup();
         reject(new Error(e.data.error || "Local AI error"));

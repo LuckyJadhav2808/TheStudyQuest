@@ -342,7 +342,7 @@ self.onmessage = async (event: MessageEvent<{ id: string; text: string; mode?: L
     });
 
     if (mode === "warmup") {
-      self.postMessage({ id, type: "done", summary: "ready" });
+      self.postMessage({ id, type: "done", summary: "ready", tier: loaded.tier });
       return;
     }
 

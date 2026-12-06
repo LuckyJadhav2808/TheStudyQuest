@@ -2,6 +2,7 @@
 const CACHE = "studyquest-v2";
 const SHELL = ["/", "/icon.svg", "/manifest.webmanifest"];
 const IS_LOCAL = self.location.hostname === "localhost" || self.location.hostname === "127.0.0.1";
+const isAppCache = (k) => k.startsWith("studyquest-");
 
 self.addEventListener("install", (event) => {
   if (IS_LOCAL) {
@@ -17,7 +18,7 @@ self.addEventListener("activate", (event) => {
   if (IS_LOCAL) {
     event.waitUntil(
       caches.keys()
-        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .then((keys) => Promise.all(keys.filter(isAppCache).map((k) => caches.delete(k))))
         .then(() => self.registration.unregister())
         .then(() => self.clients.matchAll({ type: "window" }))
         .then((clients) => clients.forEach((c) => c.navigate(c.url)))
@@ -25,7 +26,9 @@ self.addEventListener("activate", (event) => {
     return;
   }
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => isAppCache(k) && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
