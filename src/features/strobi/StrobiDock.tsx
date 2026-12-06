@@ -28,12 +28,20 @@ function Fallback() {
 
 export function StrobiRailButton() {
   const mobile = useIsMobile();
-  const [gl, setGl] = useState<boolean | null>(null);
+  const [gl, setGl] = useState<boolean>(false);
   const { menuOpen, setMenu, poke, setMood, mood } = useStrobi();
   useEffect(() => {
     if (mobile) return;
-    const handle = requestAnimationFrame(() => setGl(hasWebGL()));
-    return () => cancelAnimationFrame(handle);
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (win.requestIdleCallback) {
+      const id = win.requestIdleCallback(() => setGl(hasWebGL()), { timeout: 1200 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => setGl(hasWebGL()), 900);
+    return () => window.clearTimeout(timer);
   }, [mobile]);
 
   return (
@@ -55,9 +63,7 @@ export function StrobiRailButton() {
         className="pointer-events-none absolute -inset-1 rounded-full bg-strobi/25 blur-sm animate-pulse"
       />
       <div className="relative z-10 size-9 overflow-hidden rounded-full pointer-events-none">
-        {mobile ? (
-          <Fallback />
-        ) : gl === null ? null : gl ? (
+        {!mobile && gl ? (
           <ErrorBoundary fallback={<Fallback />}><Scene /></ErrorBoundary>
         ) : (
           <Fallback />

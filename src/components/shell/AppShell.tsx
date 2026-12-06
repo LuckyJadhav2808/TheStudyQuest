@@ -1,26 +1,46 @@
 "use client";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { StrobiDock } from "@/features/strobi/StrobiDock";
-import { MiniTimer } from "@/features/timer/MiniTimer";
-import { CompanionDrawer } from "@/features/pets/CompanionDrawer";
+import { useSettings } from "@/core/settings";
+import { useYtMusic } from "@/lib/ytMusic";
 import { Header } from "./Header";
 import { Rail } from "./Rail";
 import { TabBar } from "./TabBar";
-import { Launcher } from "./Launcher";
-import { CommandPalette } from "./CommandPalette";
-import { QuickAdd } from "./QuickAdd";
-import { Changelog, Onboarding, Shortcuts } from "./Overlays";
-import { PeekDrawer } from "./PeekDrawer";
-import { StudyDeskDock } from "./StudyDeskDock";
-import { TodayStudyLog } from "./TodayStudyLog";
 import { HorizonDotGlow } from "@/components/ui/HorizonDotGlow";
 import { Boot } from "./Boot";
-import { YtMusicHost } from "./YtMusicHost";
+import { useUI } from "./ui-store";
+
+const MiniTimer = dynamic(() => import("@/features/timer/MiniTimer").then((m) => m.MiniTimer), { ssr: false });
+const CompanionDrawer = dynamic(() => import("@/features/pets/CompanionDrawer").then((m) => m.CompanionDrawer), { ssr: false });
+const Launcher = dynamic(() => import("./Launcher").then((m) => m.Launcher), { ssr: false });
+const CommandPalette = dynamic(() => import("./CommandPalette").then((m) => m.CommandPalette), { ssr: false });
+const QuickAdd = dynamic(() => import("./QuickAdd").then((m) => m.QuickAdd), { ssr: false });
+const Shortcuts = dynamic(() => import("./Overlays").then((m) => m.Shortcuts), { ssr: false });
+const Changelog = dynamic(() => import("./Overlays").then((m) => m.Changelog), { ssr: false });
+const Onboarding = dynamic(() => import("./Overlays").then((m) => m.Onboarding), { ssr: false });
+const PeekDrawer = dynamic(() => import("./PeekDrawer").then((m) => m.PeekDrawer), { ssr: false });
+const StudyDeskDock = dynamic(() => import("./StudyDeskDock").then((m) => m.StudyDeskDock), { ssr: false });
+const TodayStudyLog = dynamic(() => import("./TodayStudyLog").then((m) => m.TodayStudyLog), { ssr: false });
+const YtMusicHost = dynamic(() => import("./YtMusicHost").then((m) => m.YtMusicHost), { ssr: false });
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const isLogin = path === "/login";
+  const palette = useUI((x) => x.palette);
+  const quickAdd = useUI((x) => x.quickAdd);
+  const shortcuts = useUI((x) => x.shortcuts);
+  const launcher = useUI((x) => x.launcher);
+  const changelog = useUI((x) => x.changelog);
+  const companion = useUI((x) => x.companion);
+  const peek = useUI((x) => x.peek);
+  const dockNoteId = useUI((x) => x.dockNoteId);
+  const studyLogOpen = useUI((x) => x.studyLogOpen);
+  const s = useSettings();
+  const ytPlaying = useYtMusic((y) => y.playing);
+  const needsOnboarding = !s.onboarded && s.profileCreated && s.updatedAt > 0;
+
   return (
     <div className="relative flex h-dvh min-h-0">
       <div
@@ -37,7 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <main id="main" className={isLogin ? "min-h-0 flex-1 overflow-hidden" : "min-h-0 flex-1 overflow-hidden pb-[88px] sm:pb-0"}>
             <div key={path} className="pop-in h-full">{children}</div>
           </main>
-          {!isLogin && <StudyDeskDock />}
+          {!isLogin && dockNoteId !== null && <StudyDeskDock />}
         </div>
       </div>
       {!isLogin && (
@@ -45,16 +65,16 @@ export function AppShell({ children }: { children: ReactNode }) {
           <TabBar />
           <StrobiDock />
           <MiniTimer />
-          <Launcher />
-          <CommandPalette />
-          <QuickAdd />
-          <Shortcuts />
-          <Changelog />
-          <PeekDrawer />
-          <TodayStudyLog />
-          <CompanionDrawer />
-          <Onboarding />
-          <YtMusicHost />
+          {launcher !== null && <Launcher />}
+          {palette && <CommandPalette />}
+          {quickAdd !== null && <QuickAdd />}
+          {shortcuts && <Shortcuts />}
+          {changelog && <Changelog />}
+          {peek !== null && <PeekDrawer />}
+          {studyLogOpen && <TodayStudyLog />}
+          {companion && <CompanionDrawer />}
+          {needsOnboarding && <Onboarding />}
+          {ytPlaying && <YtMusicHost />}
         </>
       )}
       <Boot />
