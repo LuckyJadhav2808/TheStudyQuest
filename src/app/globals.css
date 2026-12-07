@@ -752,7 +752,8 @@
     line-height: 1.15;
   }
   .prose-sq h1 { font-size: 1.8em; }
-  .prose-sq h2 { font-size: 1.4em; }
+  .prose-sq h2 { font-size: 1.4em; position: relative; padding-bottom: 6px; }
+  .prose-sq h2::after { content: ""; position: absolute; left: 0; bottom: 0; width: 34px; height: 3px; border-radius: 999px; background: #84d892; }
   .prose-sq h3 { font-size: 1.15em; }
   .prose-sq p, .prose-sq ul, .prose-sq ol, .prose-sq pre, .prose-sq table, .prose-sq blockquote { margin: 0.6em 0; }
   .prose-sq ul { list-style: disc; padding-left: 1.4em; }
@@ -761,7 +762,11 @@
   .prose-sq ul[data-type="taskList"] li { display: flex; gap: 8px; align-items: flex-start; }
   .prose-sq a { text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
   .prose-sq hr { border: 0; border-top: 1.5px solid color-mix(in srgb, var(--fg) 18%, transparent); margin: 1.2em 0; }
-  .prose-sq mark { background: var(--primary); color: var(--on-primary); padding: 1px 5px; border-radius: 6px; }
+  .prose-sq mark { background: #d9f99d; color: #141416; padding: 1px 5px; border-radius: 5px; }
+  [data-theme="obsidian"] .prose-sq mark { background: #3f6212; color: #f7fee7; }
+  .prose-sq u { text-decoration: underline; text-decoration-color: #3b82f6; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  .prose-sq .u-wavy { text-decoration: underline wavy #3b82f6; text-decoration-thickness: 1.6px; text-underline-offset: 3px; }
+  .prose-sq .margin-note { font-family: var(--font-hand, 'Caveat', 'Segoe Print', 'Bradley Hand', cursive); color: #3b82f6; font-size: 1.12em; font-weight: 700; margin-left: 6px; display: inline-block; }
   .prose-sq del { opacity: 0.65; }
   .prose-sq code { font-family: var(--font-mono); font-size: 0.88em; background: var(--soft); padding: 2px 6px; border-radius: 8px; }
   .prose-sq pre { background: #0b0b0c; color: #f5f5f2; padding: 14px 16px; border-radius: 20px; overflow-x: auto; }
@@ -844,7 +849,7 @@
 @media print {
   html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
   body * { visibility: hidden; }
-  #print-root, #print-root * { visibility: visible; }
+  #print-root, #print-root * { visibility: visible; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   #print-root { position: absolute; left: 0; top: 0; width: 100%; padding: 16px 20px; }
   #print-root .sq-copy-btn { display: none !important; }
   #print-root h1, #print-root h2, #print-root h3 { break-after: avoid; page-break-after: avoid; }

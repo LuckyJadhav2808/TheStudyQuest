@@ -178,6 +178,78 @@ export const SLASH_ITEMS: SlashItem[] = [
     },
   },
   {
+    id: "sketch-staircase",
+    title: "Sketch: Staircase",
+    subtitle: "Hand-drawn pastel step progression",
+    category: "Block",
+    keywords: ["sketch", "staircase", "steps", "rough", "diagram"],
+    command: ({ editor, range }) =>
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: "codeBlock",
+          attrs: { language: "sketch" },
+          content: [{ type: "text", text: "type: staircase\ntitle: Progression\n- Step 1 | Smallest\n- Step 2 | Medium\n- Step 3 | Largest" }],
+        })
+        .run(),
+  },
+  {
+    id: "sketch-pyramid",
+    title: "Sketch: Pyramid",
+    subtitle: "Hand-drawn pastel hierarchy pyramid",
+    category: "Block",
+    keywords: ["sketch", "pyramid", "hierarchy", "rough", "diagram"],
+    command: ({ editor, range }) =>
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: "codeBlock",
+          attrs: { language: "sketch" },
+          content: [{ type: "text", text: "type: pyramid\n- Peak | Core\n- Middle | Layer 2\n- Base | Foundation" }],
+        })
+        .run(),
+  },
+  {
+    id: "sketch-mindmap",
+    title: "Sketch: Mindmap",
+    subtitle: "Hand-drawn central concept + 4 branches",
+    category: "Block",
+    keywords: ["sketch", "mindmap", "hub", "rough", "diagram"],
+    command: ({ editor, range }) =>
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: "codeBlock",
+          attrs: { language: "sketch" },
+          content: [{ type: "text", text: "type: mindmap\ncenter: Core Topic\n- Idea 1 | Key detail\n- Idea 2 | Key detail\n- Idea 3 | Key detail\n- Idea 4 | Key detail" }],
+        })
+        .run(),
+  },
+  {
+    id: "sketch-compare",
+    title: "Sketch: Compare",
+    subtitle: "Hand-drawn 2-box comparison card",
+    category: "Block",
+    keywords: ["sketch", "compare", "vs", "rough", "diagram"],
+    command: ({ editor, range }) =>
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: "codeBlock",
+          attrs: { language: "sketch" },
+          content: [{ type: "text", text: "type: compare\nleft: Concept A | Requests\nright: Concept B | Responds\ncaption: Key Comparison" }],
+        })
+        .run(),
+  },
+  {
     id: "bayes",
     title: "Bayes' Theorem",
     subtitle: "P(A|B) = P(B|A)P(A) / P(B)",

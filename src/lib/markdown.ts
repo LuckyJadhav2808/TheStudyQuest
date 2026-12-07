@@ -29,9 +29,85 @@ function callouts() {
   };
   return (tree: MNode) => walk(tree);
 }
-const schema = {
+const OPEN_TAG_RE = /^<(mark|u)\s*>$|^<span\s+class=["'](u-wavy|margin-note)["']\s*>$/i;
+const CLOSE_TAG_RE = /^<\/(mark|u|span)\s*>$/i;
+
+function splitHighlights(nodes: MNode[]): MNode[] {
+  const out: MNode[] = [];
+  for (const n of nodes) {
+    if (n.type === "text" && typeof n.value === "string" && n.value.includes("==")) {
+      const re = /==([^=\n]+)==/g;
+      let last = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(n.value)) !== null) {
+        if (m.index > last) out.push({ type: "text", value: n.value.slice(last, m.index) });
+        out.push({ type: "sqMark", data: { hName: "mark" }, children: [{ type: "text", value: m[1] }] });
+        last = m.index + m[0].length;
+      }
+      if (last < n.value.length) out.push({ type: "text", value: n.value.slice(last) });
+    } else {
+      out.push(n);
+    }
+  }
+  return out;
+}
+
+/** Converts `==highlight==`, `<mark>`, `<u>`, `<span class="u-wavy|margin-note">` safely to HAST elements. */
+function inlineAnnotations() {
+  const walk = (node: MNode) => {
+    if (!Array.isArray(node.children)) return;
+    node.children = splitHighlights(node.children);
+    const out: MNode[] = [];
+    const stack: Array<{ tag: string; hName: string; hProperties?: Record<string, unknown>; children: MNode[] }> = [];
+
+    for (const child of node.children) {
+      if (child.type === "html" && typeof child.value === "string") {
+        const openM = OPEN_TAG_RE.exec(child.value.trim());
+        if (openM) {
+          const hName = openM[1] ? openM[1].toLowerCase() : "span";
+          const cls = openM[2];
+          stack.push({
+            tag: hName,
+            hName,
+            hProperties: cls ? { className: [cls] } : undefined,
+            children: [],
+          });
+          continue;
+        }
+        const closeM = CLOSE_TAG_RE.exec(child.value.trim());
+        if (closeM && stack.length > 0 && stack[stack.length - 1].tag === closeM[1].toLowerCase()) {
+          const done = stack.pop()!;
+          const wrapped: MNode = {
+            type: "sqAnnotation",
+            data: { hName: done.hName, hProperties: done.hProperties },
+            children: done.children,
+          };
+          if (stack.length > 0) stack[stack.length - 1].children.push(wrapped);
+          else out.push(wrapped);
+          continue;
+        }
+      }
+      walk(child);
+      if (stack.length > 0) stack[stack.length - 1].children.push(child);
+      else out.push(child);
+    }
+    while (stack.length > 0) {
+      const unclosed = stack.pop()!;
+      out.push(...unclosed.children);
+    }
+    node.children = out;
+  };
+  return (tree: MNode) => walk(tree);
+}
+
+const schema: typeof defaultSchema = {
   ...defaultSchema,
-  attributes: { ...defaultSchema.attributes, "*": [...(defaultSchema.attributes?.["*"] ?? []), "className"] },
+  tagNames: [...(defaultSchema.tagNames ?? []), "mark", "u", "span"],
+  attributes: {
+    ...defaultSchema.attributes,
+    "*": [...(defaultSchema.attributes?.["*"] ?? []), "className"],
+    span: [...(defaultSchema.attributes?.span ?? []), ["className", "u-wavy", "margin-note"] as [string, ...string[]]],
+  },
   protocols: { ...defaultSchema.protocols, src: [...(defaultSchema.protocols?.src ?? []), "data"] },
 };
 
@@ -41,6 +117,7 @@ export async function renderMarkdown(md: string): Promise<string> {
     .use(remarkGfm)
     .use(remarkMath)
     .use(callouts as unknown as Plugin)
+    .use(inlineAnnotations as unknown as Plugin)
     .use(remarkRehype)
     .use(rehypeSanitize, schema)
     .use(rehypeSlug)

@@ -215,7 +215,7 @@ export async function renderExportHtmlBody(markdown: string, dark: boolean): Pro
     if (!code) continue;
     const langClass = Array.from(code.classList).find((c) => c.startsWith("language-"));
     const kind = normalizeDiagramLang(langClass ? langClass.slice("language-".length) : "");
-    if (kind !== "mermaid" && kind !== "plantuml") continue;
+    if (kind !== "mermaid" && kind !== "plantuml" && kind !== "sketch") continue;
     try {
       const svgRaw = await renderCachedDiagramSvg(kind, code.textContent ?? "", dark);
       const cleanSvg = sanitizeSvgForExport(svgRaw);
@@ -433,6 +433,7 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escapeHtml(note.title || "StudyQuest Note")}</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16/dist/katex.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&display=swap">
 <style>
   :root{--bg:${t.bg};--surface:${t.surface};--surface2:${t.surface2};--fg:${t.fg};--muted:${t.muted};--border:${t.border};--primary:${t.primary};--on-primary:${t.onPrimary};--tint:${t.tint};--tint-text:${t.tintText};--shadow:${t.shadow}}
   *{box-sizing:border-box}
@@ -444,8 +445,16 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
   h1.title{margin:0 0 18px;font-size:32px;line-height:1.15;letter-spacing:-0.02em}
   hr.div{border:0;border-top:1.5px solid var(--border);opacity:.2;margin:0 0 22px}
   .prose h1,.prose h2,.prose h3{margin:1.3em 0 .45em;line-height:1.25}
+  .prose h2{position:relative;padding-bottom:6px}
+  .prose h2::after{content:"";position:absolute;left:0;bottom:0;width:34px;height:3px;border-radius:999px;background:#84d892}
   .prose p{margin:.75em 0}
   .prose a{color:var(--tint-text);font-weight:700}
+  .prose mark{background:#d9f99d;color:#141416;padding:1px 5px;border-radius:5px}
+  .prose u{text-decoration:underline;text-decoration-color:#3b82f6;text-decoration-thickness:2px;text-underline-offset:3px}
+  .prose .u-wavy{text-decoration:underline wavy #3b82f6;text-decoration-thickness:1.6px;text-underline-offset:3px}
+  .prose .margin-note{font-family:'Caveat',cursive;color:#3b82f6;font-size:1.12em;font-weight:700;margin-left:6px}
+  .prose .diagram-export{margin:16px 0;padding:10px;text-align:center}
+  .prose .diagram-export svg{max-width:100%;height:auto}
   .prose blockquote,.prose .callout{margin:14px 0;padding:12px 16px;border-left:4px solid var(--border);background:var(--surface2);border-radius:14px}
   .prose .callout-title{font-size:11px;font-weight:800;letter-spacing:.05em;margin-bottom:4px;color:var(--tint-text)}
   .prose pre{overflow:auto;padding:14px 16px;border-radius:16px;border:1.5px solid var(--border);background:var(--surface2);font-size:13px}
@@ -455,6 +464,8 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
   .prose th,.prose td{border:1.5px solid var(--border);padding:8px 10px;text-align:left}
   .prose th{background:var(--tint);color:var(--tint-text)}
   .prose img{display:block;max-width:100%;height:auto;margin:16px 0;border-radius:16px;border:1.5px solid var(--border)}
+  .sq-footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--surface2);text-align:center;font-size:11px;color:var(--muted)}
+  @media print{body{padding:0;background:#fff}.card{border:0;box-shadow:none;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style>
 </head>
 <body>
@@ -467,6 +478,7 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
     <h1 class="title">${escapeHtml(note.title || "Untitled note")}</h1>
     <hr class="div">
     <div class="prose">${body}</div>
+    <footer class="sq-footer">Made with StudyQuest Notes</footer>
   </article>
 </body>
 </html>`;

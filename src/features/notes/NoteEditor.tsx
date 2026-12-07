@@ -17,7 +17,7 @@ import imageCompression from "browser-image-compression";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { format } from "date-fns";
-import { ArrowsInSimple, ArrowsOutSimple, ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, ClockCounterClockwise, Code, FileText, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, Quotes, Table as TableIcon, TextB, TextItalic, TextHTwo, Graph, Sparkle, Plus, Clock, Tag, Trash, TreeStructure, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
+import { ArrowsInSimple, ArrowsOutSimple, ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, ClockCounterClockwise, Code, FileText, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, PencilSimple, Quotes, ScribbleLoop, Table as TableIcon, TextB, TextItalic, TextHTwo, TextUnderline, Graph, Sparkle, Plus, Clock, Tag, Trash, TreeStructure, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
 
 const lowlight = createLowlight(common);
 import { Segmented } from "@/components/ui/misc";
@@ -47,6 +47,7 @@ import { listNoteSnapshots, saveNoteSnapshot } from "./noteHistory";
 import { STUDY_TEMPLATES } from "./studyTemplates";
 import { SmartAutocorrect } from "./SmartAutocorrect";
 import { Callout } from "./CalloutExtension";
+import { MarginNote, WavyUnderline } from "./StudyMarks";
 import { SPELLCHECK_META, SpellcheckExtension } from "./SpellcheckExtension";
 import { fixMarkdownSpelling, getCachedSpellchecker, ignoreSpellWord } from "@/lib/spellcheck";
 
@@ -282,6 +283,8 @@ export function NoteEditor({
       TableCell,
       TiptapImage.configure({ inline: false, allowBase64: true }),
       Callout,
+      WavyUnderline,
+      MarginNote,
       SmartAutocorrect,
       SpellcheckExtension,
       slashExt,
@@ -831,6 +834,24 @@ export function NoteEditor({
               {tb("Bold", <TextB size={16} weight="bold" />, () => c?.toggleBold().run(), editor.isActive("bold"))}
               {tb("Italic", <TextItalic size={16} />, () => c?.toggleItalic().run(), editor.isActive("italic"))}
               {tb("Highlight", <Highlighter size={16} />, () => c?.toggleHighlight().run(), editor.isActive("highlight"))}
+              {tb("Underline", <TextUnderline size={16} />, () => c?.toggleUnderline().run(), editor.isActive("underline"))}
+              {tb("Wavy underline", <ScribbleLoop size={16} />, () => c?.toggleMark("wavyUnderline").run(), editor.isActive("wavyUnderline"))}
+              {tb("Margin note", <PencilSimple size={16} />, () => {
+                if (editor.isActive("marginNote")) {
+                  c?.unsetMark("marginNote").run();
+                  return;
+                }
+                const { empty } = editor.state.selection;
+                if (!empty) {
+                  c?.setMark("marginNote").run();
+                  return;
+                }
+                const noteText = window.prompt("Margin note (e.g. ← Exam Q!)");
+                if (noteText?.trim()) {
+                  const formatted = noteText.trim().startsWith("←") ? noteText.trim() : `← ${noteText.trim()}`;
+                  c?.insertContent(`<span class="margin-note">${formatted}</span> `).run();
+                }
+              }, editor.isActive("marginNote"))}
               {tb("Link", <LinkIcon size={16} />, () => {
                 if (editor.isActive("link")) {
                   c?.unsetLink().run();

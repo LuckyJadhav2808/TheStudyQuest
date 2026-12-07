@@ -1,6 +1,7 @@
 "use client";
+import { renderSketchSvg } from "./sketchDiagram";
 
-export type DiagramKind = "mermaid" | "plantuml" | "markmap";
+export type DiagramKind = "mermaid" | "plantuml" | "markmap" | "sketch";
 
 const MAX_CACHE = 80;
 const svgCache = new Map<string, string>();
@@ -26,7 +27,7 @@ function cacheSet(key: string, svg: string): void {
 
 export function isDiagramLang(lang?: string | null): lang is DiagramKind {
   const l = (lang ?? "").toLowerCase();
-  return l === "mermaid" || l === "plantuml" || l === "puml" || l === "markmap";
+  return l === "mermaid" || l === "plantuml" || l === "puml" || l === "markmap" || l === "sketch";
 }
 
 export function normalizeDiagramLang(lang?: string | null): DiagramKind | null {
@@ -34,12 +35,13 @@ export function normalizeDiagramLang(lang?: string | null): DiagramKind | null {
   if (l === "mermaid") return "mermaid";
   if (l === "plantuml" || l === "puml") return "plantuml";
   if (l === "markmap") return "markmap";
+  if (l === "sketch") return "sketch";
   return null;
 }
 
-/** Renders Mermaid or PlantUML source to a cached SVG string (zero-flicker across edits). */
+/** Renders Mermaid, PlantUML, or Sketch source to a cached SVG string (zero-flicker across edits). */
 export async function renderCachedDiagramSvg(
-  kind: "mermaid" | "plantuml",
+  kind: "mermaid" | "plantuml" | "sketch",
   source: string,
   dark: boolean
 ): Promise<string> {
@@ -49,11 +51,19 @@ export async function renderCachedDiagramSvg(
   const hit = cacheGet(key);
   if (hit) return hit;
 
+  if (kind === "sketch") {
+    const svg = renderSketchSvg(trimmed, dark);
+    if (svg) cacheSet(key, svg);
+    return svg;
+  }
+
   if (kind === "mermaid") {
     const mermaid = (await import("mermaid")).default;
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
+      look: "handDrawn",
+      fontFamily: "var(--font-hand), 'Caveat', cursive, sans-serif",
       flowchart: { htmlLabels: true, wrappingWidth: 220 },
       markdownAutoWrap: true,
       theme: dark ? "dark" : "base",
