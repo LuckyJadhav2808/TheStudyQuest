@@ -5,6 +5,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/misc";
 import { renderMermaid } from "@/lib/markdown";
+import { SketchPanel } from "./SketchModal";
 
 const MERMAID_TEMPLATES: { label: string; code: string }[] = [
   {
@@ -50,12 +51,13 @@ export function MermaidModal({
   onInsert: (block: string) => void;
   onInsertImage?: (dataUrl: string, alt: string) => void;
 }) {
-  const [tab, setTab] = useState<"excalidraw" | "mermaid">("excalidraw");
+  const [tab, setTab] = useState<"sketch" | "excalidraw" | "mermaid">("sketch");
   const [code, setCode] = useState(MERMAID_TEMPLATES[0].code);
   const [err, setErr] = useState("");
   const host = useRef<HTMLDivElement>(null);
   const [exMod, setExMod] = useState<ExcalidrawModule | null>(null);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const sketchBlockRef = useRef<(() => string) | null>(null);
 
   useEffect(() => {
     if (!open || tab !== "excalidraw" || exMod) return;
@@ -118,8 +120,9 @@ export function MermaidModal({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Segmented
             value={tab}
-            onChange={(v) => setTab(v as "excalidraw" | "mermaid")}
+            onChange={(v) => setTab(v as "sketch" | "excalidraw" | "mermaid")}
             options={[
+              { value: "sketch", label: "Quick Sketch (SVG)" },
               { value: "excalidraw", label: "Visual Canvas (Excalidraw)" },
               { value: "mermaid", label: "Mermaid Templates" },
             ]}
@@ -131,7 +134,9 @@ export function MermaidModal({
           )}
         </div>
 
-        {tab === "excalidraw" ? (
+        {tab === "sketch" ? (
+          <SketchPanel open={open} getBlockRef={sketchBlockRef} />
+        ) : tab === "excalidraw" ? (
           <div className="h-[420px] w-full overflow-hidden rounded-2xl border border-line/40 bg-white text-ink">
             {ExcalidrawComp ? (
               <ExcalidrawComp
@@ -195,7 +200,11 @@ export function MermaidModal({
             type="button"
             className="btn btn-lime btn-sm"
             onClick={() => {
-              if (tab === "excalidraw") void handleInsertExcalidraw();
+              if (tab === "sketch") {
+                const block = sketchBlockRef.current?.();
+                if (block) onInsert(block);
+                onClose();
+              } else if (tab === "excalidraw") void handleInsertExcalidraw();
               else handleInsertMermaid();
             }}
           >

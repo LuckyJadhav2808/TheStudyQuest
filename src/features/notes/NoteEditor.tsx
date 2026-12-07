@@ -17,7 +17,7 @@ import imageCompression from "browser-image-compression";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { format } from "date-fns";
-import { ArrowsInSimple, ArrowsOutSimple, ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, ClockCounterClockwise, Code, FileText, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, PencilSimple, Polygon, Quotes, ScribbleLoop, Table as TableIcon, TextB, TextItalic, TextHTwo, TextUnderline, Graph, Sparkle, Plus, Clock, Tag, Trash, TreeStructure, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
+import { ArrowsInSimple, ArrowsOutSimple, ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, ClockCounterClockwise, Code, FileText, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, PencilSimple, Quotes, ScribbleLoop, Table as TableIcon, TextB, TextItalic, TextHTwo, TextUnderline, Graph, Sparkle, Plus, Clock, Tag, Trash, TreeStructure, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
 
 const lowlight = createLowlight(common);
 import { Segmented } from "@/components/ui/misc";
@@ -36,7 +36,6 @@ import { strobiSay, strobiToast } from "@/features/strobi/toast";
 import { MATH_PALETTE } from "./autocompleteDataset";
 import { AI_ACTIONS, copyCleanHtml, EXPORT_THEMES, exportNote, htmlToStudyMarkdown, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
 import { MermaidModal } from "./MermaidModal";
-import { SketchModal } from "./SketchModal";
 import { MarkmapModal } from "./MarkmapModal";
 import { MathModal } from "./MathModal";
 import { FunctionPlotModal } from "./FunctionPlotModal";
@@ -115,7 +114,6 @@ export function NoteEditor({
   const [aiPct, setAiPct] = useState<number | null>(null);
   const [aiStatus, setAiStatus] = useState<string>("");
   const [mermaid, setMermaid] = useState(false);
-  const [sketchOpen, setSketchOpen] = useState(false);
   const [markmapOpen, setMarkmapOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [pendingPdf, setPendingPdf] = useState<File | null>(null);
@@ -895,8 +893,7 @@ export function NoteEditor({
           )}
           {tb("Math & symbols bar", <FunctionIcon size={16} weight="bold" />, () => setShowMath((v) => !v), showMath || mode === "source")}
           {tb("Plot 2D math graph", <ChartLineUp size={16} />, () => setPlotOpen(true))}
-          {tb("Hand-drawn sketch diagram", <Polygon size={16} />, () => setSketchOpen(true))}
-          {tb("Diagram builder (drag & drop or Mermaid)", <Graph size={16} />, () => setMermaid(true))}
+          {tb("Diagram builder (Sketch, Excalidraw, or Mermaid)", <Graph size={16} />, () => setMermaid(true))}
           {tb("Interactive mind map (Markmap)", <TreeStructure size={16} />, () => setMarkmapOpen(true))}
           {tb("Study templates", <FileText size={16} />, () => setTemplatesOpen(true))}
           {tb("Revision history", <ClockCounterClockwise size={16} />, () => {
@@ -1629,28 +1626,16 @@ export function NoteEditor({
         )}
       </Modal>
 
-      <SketchModal
-        open={sketchOpen}
-        onClose={() => setSketchOpen(false)}
+      <MermaidModal
+        open={mermaid}
+        onClose={() => setMermaid(false)}
         onInsert={(b) => {
           if (mode === "rich" && editor) {
             editor.chain().focus().insertContent(b, { contentType: "markdown" }).run();
           } else {
             insertSource(b);
           }
-          strobiToast("saved", { what: "sketch diagram" });
-        }}
-      />
-
-      <MermaidModal
-        open={mermaid}
-        onClose={() => setMermaid(false)}
-        onInsert={(b) => {
-          if (mode === "source") insertSource(b);
-          else {
-            setBoth(content + b);
-            strobiToast("saved", { what: "diagram" });
-          }
+          strobiToast("saved", { what: "diagram" });
         }}
         onInsertImage={(dataUrl, alt) => {
           if (mode === "rich" && editor) {

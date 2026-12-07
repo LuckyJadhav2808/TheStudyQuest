@@ -1,7 +1,6 @@
 "use client";
 import { Plus, Trash } from "@phosphor-icons/react";
-import { useMemo, useState } from "react";
-import { Modal } from "@/components/ui/modal";
+import { useEffect, useMemo, useState, type MutableRefObject } from "react";
 import { Segmented } from "@/components/ui/misc";
 import { renderSketchSvg, type SketchItem, type SketchKind } from "@/lib/sketchDiagram";
 
@@ -106,14 +105,12 @@ function buildSketchSpec(kind: SketchKind, d: SketchDraft): string {
   return lines.join("\n");
 }
 
-export function SketchModal({
+export function SketchPanel({
   open,
-  onClose,
-  onInsert,
+  getBlockRef,
 }: {
   open: boolean;
-  onClose: () => void;
-  onInsert: (block: string) => void;
+  getBlockRef: MutableRefObject<(() => string) | null>;
 }) {
   const [kind, setKind] = useState<SketchKind>("staircase");
   const [draft, setDraft] = useState<SketchDraft>(() => DEFAULTS.staircase);
@@ -127,6 +124,10 @@ export function SketchModal({
   const isDark = typeof document !== "undefined" && document.documentElement.dataset.theme === "obsidian";
   const previewSvg = useMemo(() => (open ? renderSketchSvg(spec, isDark) : ""), [open, spec, isDark]);
 
+  useEffect(() => {
+    getBlockRef.current = () => `\n\`\`\`sketch\n${spec}\n\`\`\`\n`;
+  }, [getBlockRef, spec]);
+
   const updateItem = (idx: number, patch: Partial<SketchItem>) => {
     setDraft((prev) => ({
       ...prev,
@@ -138,8 +139,7 @@ export function SketchModal({
   const maxItems = kind === "mindmap" || kind === "stat" ? 6 : 5;
 
   return (
-    <Modal open={open} onClose={onClose} title="Hand-drawn Sketch Diagram" wide>
-      <div className="space-y-3">
+    <div className="space-y-3">
         <Segmented<SketchKind>
           size="xs"
           ariaLabel="Sketch diagram type"
@@ -283,23 +283,6 @@ export function SketchModal({
             )}
           </div>
         </div>
-
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="btn btn-ghost btn-sm">
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onInsert(`\n\`\`\`sketch\n${spec}\n\`\`\`\n`);
-              onClose();
-            }}
-            className="btn btn-lime btn-sm"
-          >
-            Insert sketch diagram
-          </button>
-        </div>
       </div>
-    </Modal>
   );
 }
