@@ -250,6 +250,24 @@ export const SLASH_ITEMS: SlashItem[] = [
         .run(),
   },
   {
+    id: "sketch-stat",
+    title: "Sketch: Stat Callout",
+    subtitle: "Big handwritten metric + checkmark list",
+    category: "Block",
+    keywords: ["sketch", "stat", "metric", "checklist", "rough", "diagram"],
+    command: ({ editor, range }) =>
+      editor
+        .chain()
+        .focus()
+        .deleteRange(range)
+        .insertContent({
+          type: "codeBlock",
+          attrs: { language: "sketch" },
+          content: [{ type: "text", text: "type: stat\nstat: 1-10 m\ncaption: Coverage Distance\n- Bluetooth\n- Smartwatch\n- Earphones" }],
+        })
+        .run(),
+  },
+  {
     id: "bayes",
     title: "Bayes' Theorem",
     subtitle: "P(A|B) = P(B|A)P(A) / P(B)",
