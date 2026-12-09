@@ -50,6 +50,7 @@ import { Callout } from "./CalloutExtension";
 import { MarginNote, WavyUnderline } from "./StudyMarks";
 import { SPELLCHECK_META, SpellcheckExtension } from "./SpellcheckExtension";
 import { fixMarkdownSpelling, getCachedSpellchecker, ignoreSpellWord } from "@/lib/spellcheck";
+import { extractPendingTopics } from "@/lib/syllabusNotes";
 
 type Mode = "rich" | "source" | "preview";
 
@@ -443,15 +444,42 @@ export function NoteEditor({
     setAiStatus("");
     try {
       const before = mode === "rich" && editor ? editor.getMarkdown() : content;
+      let explicitSyllabus: string | undefined;
+      if (action === "topic_notes") {
+        const sel =
+          mode === "rich" && editor && !editor.state.selection.empty
+            ? editor.state.doc.textBetween(editor.state.selection.from, editor.state.selection.to, "\n").trim()
+            : "";
+        if (sel) {
+          explicitSyllabus = sel;
+        } else {
+          const pending = extractPendingTopics(before);
+          if (pending.isIncremental && pending.topics.length === 0) {
+            const pasted = window.prompt("Paste the next 2–3 syllabus topics to expand & append after your current notes:");
+            if (!pasted?.trim()) {
+              setBusy(false);
+              return;
+            }
+            explicitSyllabus = pasted.trim();
+          }
+        }
+      }
+
       void saveNoteSnapshot(note.id, note.title, before);
-      const r = await runAiAction(action, { ...note, content: before }, (pct, status) => {
-        setAiPct(pct);
-        if (status) setAiStatus(status);
-      });
+      const r = await runAiAction(
+        action,
+        { ...note, content: before },
+        (pct, status) => {
+          setAiPct(pct);
+          if (status) setAiStatus(status);
+        },
+        explicitSyllabus
+      );
       if (r.content) {
-        const isAppend = r.content.startsWith(before) && r.content.length > before.length;
+        const base = before.trimEnd();
+        const isAppend = Boolean(base) && r.content.startsWith(base) && r.content.length > base.length;
         if (mode === "rich" && editor && isAppend) {
-          const appended = r.content.slice(before.length).trimStart();
+          const appended = r.content.slice(base.length).trimStart();
           insertMarkdownWithCallouts(editor, appended, true);
           requestAnimationFrame(() => {
             canvasRef.current?.scrollTo({ top: canvasRef.current.scrollHeight, behavior: "smooth" });

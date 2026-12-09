@@ -12,6 +12,7 @@ import { renderCachedDiagramSvg, normalizeDiagramLang } from "@/lib/diagramCache
 import { renderMarkdown, mdToText } from "@/lib/markdown";
 import { pdfToFullMarkdown, summarizePdfToMarkdown } from "@/lib/pdfSections";
 import { formatExtractiveNotes } from "@/lib/textRank";
+import { extractPendingTopics, generateSyllabusNotesWithCloud, splitSyllabusTopics } from "@/lib/syllabusNotes";
 import { fetchWikiTopicNotes } from "@/lib/wikiContext";
 import { downloadBlob } from "@/lib/utils";
 
@@ -532,10 +533,11 @@ function beautifyLocally(md: string): string {
 export async function runAiAction(
   action: AiAction,
   note: Note,
-  onProgress?: (pct: number, status?: string) => void
+  onProgress?: (pct: number, status?: string) => void,
+  explicitSyllabus?: string
 ): Promise<{ content: string | null; message: string }> {
   const src = note.content.slice(0, 12000);
-  if (!src.trim() && action !== "beautify") {
+  if (!src.trim() && !explicitSyllabus?.trim() && action !== "beautify") {
     return { content: null, message: "Add some note text first so AI has material to work with." };
   }
   const useCloud = await (async () => {
@@ -556,16 +558,36 @@ export async function runAiAction(
       return { content: `${note.content}\n\n## Instant Summary (TextRank)\n\n${extracted}\n`, message: "Instant TextRank summary added" };
     }
     case "topic_notes": {
-      const query = src.trim() || note.title;
-      const wikiNotes = await fetchWikiTopicNotes(query);
-      if (wikiNotes) {
-        return { content: `${note.content}\n\n${wikiNotes}\n`, message: "Topic notes generated (Wikipedia + TextRank)" };
+      const pending = explicitSyllabus?.trim()
+        ? { topics: splitSyllabusTopics(explicitSyllabus), isIncremental: true }
+        : extractPendingTopics(note.content);
+      const topics = pending.topics.length ? pending.topics : note.title.trim() ? [note.title.trim()] : [];
+      if (pending.isIncremental && pending.topics.length === 0) {
+        return {
+          content: null,
+          message: "Paste your next syllabus topics at the bottom of the note (or select them), then run Topic / Syllabus → Notes again.",
+        };
       }
+      if (topics.length === 0) {
+        return { content: null, message: "Add topic names or a syllabus first." };
+      }
+
+      const prefix = note.content.trimEnd() ? `${note.content.trimEnd()}\n\n` : "";
       if (useCloud) {
-        const cloud = await askAI(`Create concise, exam-ready Markdown notes with ### Imp Points, ### Remember This, and bullet points for:\n\n${query}`);
-        if (cloud.trim()) return { content: `${note.content}\n\n${cloud}\n`, message: "Topic notes generated (Cloud AI)" };
+        const generated = await generateSyllabusNotesWithCloud(topics, note.title, onProgress);
+        if (generated.trim()) {
+          return {
+            content: `${prefix}${generated}\n`,
+            message: `Generated visual notes for ${topics.length} topic${topics.length === 1 ? "" : "s"} (Cloud AI)`,
+          };
+        }
       }
-      return { content: null, message: "Connect online (Wikipedia) or enable Cloud AI to expand bare topic names." };
+
+      const wikiNotes = await fetchWikiTopicNotes(topics.join(" "));
+      if (wikiNotes) {
+        return { content: `${prefix}${wikiNotes}\n`, message: "Topic notes generated (Wikipedia + TextRank)" };
+      }
+      return { content: null, message: "Connect online (Wikipedia) or enable Cloud AI (Puter) in Settings to expand syllabus topics." };
     }
     case "flashcards": {
       const cards = buildLocalCards(note);
