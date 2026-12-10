@@ -33,6 +33,7 @@ import { extractTopics, generateLocalStudyQuestion, suggestTags } from "@/lib/lo
 import { solveNaturalMathPrompt } from "@/lib/mathSolver";
 import { useDictation } from "@/lib/useDictation";
 import { strobiSay, strobiToast } from "@/features/strobi/toast";
+import { StrobiFace, type StrobiPose } from "@/features/strobi/StrobiFace";
 import { MATH_PALETTE } from "./autocompleteDataset";
 import { AI_ACTIONS, copyCleanHtml, EXPORT_THEMES, exportNote, htmlToStudyMarkdown, isUntitledTitle, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
 import { MermaidModal } from "./MermaidModal";
@@ -130,6 +131,8 @@ export function NoteEditor({
   const [mathOpen, setMathOpen] = useState(false);
   const [plotOpen, setPlotOpen] = useState(false);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [mascotOpen, setMascotOpen] = useState(false);
   const [tableHover, setTableHover] = useState<{ r: number; c: number }>({ r: 3, c: 3 });
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFmt, setExportFmt] = useState<"html" | "print" | "docx" | "pptx" | "md" | "txt">("html");
@@ -541,9 +544,12 @@ export function NoteEditor({
       key={label}
       type="button"
       aria-label={label}
+      title={label}
       aria-pressed={on}
       onClick={fn}
-      className={`grid size-8 place-items-center rounded-full transition ${on ? "bg-ink text-paper" : "text-muted hover:bg-soft hover:text-fg"}`}
+      className={`inline-flex h-7 min-w-7 items-center justify-center rounded-lg px-1.5 text-xs font-bold transition ${
+        on ? "bg-ink text-paper" : "text-muted hover:bg-soft hover:text-fg"
+      }`}
     >
       {icon}
     </button>
@@ -764,7 +770,81 @@ export function NoteEditor({
             if (!locked) void notesRepo.update(note.id, { title: e.target.value });
           }}
         />
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          {!locked && (
+            <button
+              type="button"
+              onClick={() => {
+                void listNoteSnapshots(note.id).then((rows) => {
+                  setSnapshots(rows);
+                  setHistoryOpen(true);
+                });
+              }}
+              aria-label="Revision history"
+              title="Revision history"
+              className="chip !min-h-8 !px-2.5 text-xs font-bold bg-surface text-muted hover:text-fg transition"
+            >
+              <ClockCounterClockwise size={14} />
+              <span className="hidden md:inline">History</span>
+            </button>
+          )}
+          {!locked && (
+            <label
+              aria-label="Import PDF, Word, HTML, or Markdown into note"
+              title="Import .pdf, .docx, .html, or .md into this note"
+              className="chip !min-h-8 cursor-pointer !px-2.5 text-xs font-bold bg-surface text-muted hover:text-fg inline-flex items-center gap-1 transition"
+            >
+              <UploadSimple size={14} weight="bold" />
+              <span className="hidden md:inline">Import</span>
+              <input
+                type="file"
+                hidden
+                accept=".pdf,.docx,.html,.htm,.md,.markdown,.txt"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  const isPdf = /\.pdf$/i.test(file.name);
+                  if (file.size > (isPdf ? 15 : 5) * 1024 * 1024) {
+                    strobiSay(`File is too large (${isPdf ? "15" : "5"} MB max).`, "error");
+                    return;
+                  }
+                  if (isPdf) {
+                    setPendingPdf(file);
+                    return;
+                  }
+                  const isDocx = /\.docx$/i.test(file.name);
+                  let imported = "";
+                  if (isDocx) {
+                    const { docxToHtml } = await import("@/features/reader/docUtils");
+                    const parsed = await docxToHtml(await file.arrayBuffer());
+                    imported = htmlToStudyMarkdown(parsed.html, note.title).markdown || parsed.text;
+                  } else {
+                    const raw = await file.text();
+                    const isHtml = /\.(html?|xhtml)$/i.test(file.name);
+                    imported = isHtml ? htmlToStudyMarkdown(raw, note.title).markdown : raw;
+                  }
+                  if (!imported.trim()) {
+                    strobiSay("That file has no readable text content.", "warning");
+                    return;
+                  }
+                  if (mode === "rich" && editor) {
+                    editor.chain().focus().insertContent(imported, { contentType: "markdown" }).run();
+                  } else {
+                    insertSource(`\n${imported}\n`);
+                  }
+                  strobiSay(`Imported ${file.name}`, "tip");
+                }}
+              />
+            </label>
+          )}
+          <button
+            type="button"
+            onClick={() => setExportOpen(true)}
+            className="chip !min-h-8 !px-2.5 text-xs font-bold bg-surface text-muted hover:text-fg inline-flex items-center gap-1 transition"
+          >
+            Export
+          </button>
           {onToggleFocus && (
             <button
               type="button"
@@ -872,304 +952,7 @@ export function NoteEditor({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-line/40 pb-1.5 shrink-0">
-        {!locked && (
-          <div className="flex flex-wrap items-center gap-0.5">
-            {mode === "rich" && editor && (
-            <>
-              {tb("Undo", <ArrowUUpLeft size={16} />, () => c?.undo().run())}
-              {tb("Redo", <ArrowUUpRight size={16} />, () => c?.redo().run())}
-              <span className="mx-1 h-4 w-px bg-line/30" />
-              {tb("Bold", <TextB size={16} weight="bold" />, () => c?.toggleBold().run(), editor.isActive("bold"))}
-              {tb("Italic", <TextItalic size={16} />, () => c?.toggleItalic().run(), editor.isActive("italic"))}
-              {tb("Highlight", <Highlighter size={16} />, () => c?.toggleHighlight().run(), editor.isActive("highlight"))}
-              {tb("Underline", <TextUnderline size={16} />, () => c?.toggleUnderline().run(), editor.isActive("underline"))}
-              {tb("Wavy underline", <ScribbleLoop size={16} />, () => c?.toggleMark("wavyUnderline").run(), editor.isActive("wavyUnderline"))}
-              {tb("Margin note", <PencilSimple size={16} />, () => {
-                if (editor.isActive("marginNote")) {
-                  c?.unsetMark("marginNote").run();
-                  return;
-                }
-                const { empty } = editor.state.selection;
-                if (!empty) {
-                  c?.setMark("marginNote").run();
-                  return;
-                }
-                const noteText = window.prompt("Margin note (e.g. ← Exam Q!)");
-                if (noteText?.trim()) {
-                  const formatted = noteText.trim().startsWith("←") ? noteText.trim() : `← ${noteText.trim()}`;
-                  c?.insertContent(`<span class="margin-note">${formatted}</span> `).run();
-                }
-              }, editor.isActive("marginNote"))}
-              {tb("Link", <LinkIcon size={16} />, () => {
-                if (editor.isActive("link")) {
-                  c?.unsetLink().run();
-                  return;
-                }
-                const url = window.prompt("Enter URL (https://...)");
-                if (url?.trim()) c?.setLink({ href: url.trim() }).run();
-              }, editor.isActive("link"))}
-              {tb("Heading", <TextHTwo size={16} />, () => c?.toggleHeading({ level: 2 }).run(), editor.isActive("heading"))}
-              {tb("Bullet list", <ListBullets size={16} />, () => c?.toggleBulletList().run(), editor.isActive("bulletList"))}
-              {tb("Task list", <ListChecks size={16} />, () => c?.toggleTaskList().run(), editor.isActive("taskList"))}
-              {tb("Quote", <Quotes size={16} />, () => c?.toggleBlockquote().run(), editor.isActive("blockquote"))}
-              {tb("Code block", <Code size={16} />, () => c?.toggleCodeBlock().run(), editor.isActive("codeBlock"))}
-              {tb("Table grid & presets", <TableIcon size={16} />, () => setTablePickerOpen((v) => !v), tablePickerOpen)}
-            </>
-          )}
-          <label
-            aria-label="Insert image"
-            title="Insert image"
-            className="grid size-8 cursor-pointer place-items-center rounded-full text-muted transition hover:bg-soft hover:text-fg"
-          >
-            <ImageIcon size={16} />
-            <input
-              type="file"
-              hidden
-              accept="image/*"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void insertImageFile(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          {tb(
-            dictation.listening ? "Stop dictation" : "Voice dictation",
-            dictation.listening ? <MicrophoneSlash size={16} weight="fill" /> : <Microphone size={16} />,
-            dictation.toggle,
-            dictation.listening
-          )}
-          {tb("Math & symbols bar", <FunctionIcon size={16} weight="bold" />, () => setShowMath((v) => !v), showMath || mode === "source")}
-          {tb("Plot 2D math graph", <ChartLineUp size={16} />, () => setPlotOpen(true))}
-          {tb("Diagram builder (Sketch, Excalidraw, or Mermaid)", <Graph size={16} />, () => setMermaid(true))}
-          {tb("Interactive mind map (Markmap)", <TreeStructure size={16} />, () => setMarkmapOpen(true))}
-          {tb("Study templates", <FileText size={16} />, () => setTemplatesOpen(true))}
-          {tb("Revision history", <ClockCounterClockwise size={16} />, () => {
-            void listNoteSnapshots(note.id).then((rows) => {
-              setSnapshots(rows);
-              setHistoryOpen(true);
-            });
-          })}
-          <button
-            type="button"
-            onClick={() => setGhostAi((v) => !v)}
-            title="Inline AI Ghost Text (when local model is loaded in RAM, press Tab to accept)"
-            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold transition ${
-              ghostAi ? "border-border-strong bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]" : "border-line bg-surface text-muted"
-            }`}
-          >
-            Ghost {ghostAi ? "On" : "Off"}
-          </button>
-
-          <span className="mx-1 h-4 w-px bg-line/30" />
-
-          <div className="relative inline-flex items-center">
-            <select
-              aria-label="AI actions"
-              disabled={busy}
-              className="appearance-none rounded-full border border-line bg-surface py-1 pl-2.5 pr-7 text-xs font-bold text-fg hover:border-ink cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-focus"
-              value=""
-              onChange={(e) => void ai(e.target.value as AiAction)}
-            >
-              <option value="">
-                {busy
-                  ? aiPct !== null && aiPct < 98
-                    ? `Downloading AI… ${aiPct}%`
-                    : "Thinking..."
-                  : "AI actions"}
-              </option>
-              {AI_ACTIONS.map((a) => (
-                <option key={a.id} value={a.id}>{a.label}</option>
-              ))}
-            </select>
-            <MagicWand size={13} className="pointer-events-none absolute right-2 text-violet" aria-hidden />
-          </div>
-
-          {mode === "source" && (
-            <button
-              type="button"
-              onClick={async () => {
-                const before = content;
-                const { text, fixedCount } = await fixMarkdownSpelling(before);
-                if (fixedCount > 0) {
-                  setBoth(text);
-                  strobiSay(`Fixed ${fixedCount} spelling ${fixedCount === 1 ? "typo" : "typos"}`, "tip", {
-                    action: { label: "Undo", onClick: () => setBoth(before) },
-                  });
-                } else {
-                  strobiSay("No unambiguous typos found.", "tip");
-                }
-              }}
-              className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-bold text-fg hover:border-ink transition-colors"
-            >
-              Fix spelling
-            </button>
-          )}
-        </div>
-        )}
-
-        <div className="flex shrink-0 items-center gap-1.5 ml-auto">
-          {!locked && (
-            <label
-              aria-label="Import PDF, Word, HTML, or Markdown into note"
-              title="Import .pdf, .docx, .html, or .md into this note"
-              className="chip !min-h-7 cursor-pointer !px-2.5 text-xs font-bold bg-surface hover:border-ink inline-flex items-center gap-1"
-            >
-              <UploadSimple size={13} weight="bold" />
-              <span className="hidden xl:inline">Import</span>
-              <input
-                type="file"
-                hidden
-                accept=".pdf,.docx,.html,.htm,.md,.markdown,.txt"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  const isPdf = /\.pdf$/i.test(file.name);
-                  if (file.size > (isPdf ? 15 : 5) * 1024 * 1024) {
-                    strobiSay(`File is too large (${isPdf ? "15" : "5"} MB max).`, "error");
-                    return;
-                  }
-                  if (isPdf) {
-                    setPendingPdf(file);
-                    return;
-                  }
-                  const isDocx = /\.docx$/i.test(file.name);
-                  let imported = "";
-                  if (isDocx) {
-                    const { docxToHtml } = await import("@/features/reader/docUtils");
-                    const parsed = await docxToHtml(await file.arrayBuffer());
-                    imported = htmlToStudyMarkdown(parsed.html, note.title).markdown || parsed.text;
-                  } else {
-                    const raw = await file.text();
-                    const isHtml = /\.(html?|xhtml)$/i.test(file.name);
-                    imported = isHtml ? htmlToStudyMarkdown(raw, note.title).markdown : raw;
-                  }
-                  if (!imported.trim()) {
-                    strobiSay("That file has no readable text content.", "warning");
-                    return;
-                  }
-                  if (mode === "rich" && editor) {
-                    editor.chain().focus().insertContent(imported, { contentType: "markdown" }).run();
-                  } else {
-                    insertSource(`\n${imported}\n`);
-                  }
-                  strobiSay(`Imported ${file.name}`, "tip");
-                }}
-              />
-            </label>
-          )}
-          <button
-            type="button"
-            onClick={() => setExportOpen(true)}
-            className="chip !min-h-7 !px-3 text-xs font-bold bg-surface hover:border-border-strong inline-flex items-center gap-1"
-          >
-            Export
-          </button>
-        </div>
-      </div>
-
-      {mode === "rich" && tablePickerOpen && !locked && (
-        <div
-          className="flex flex-wrap items-start gap-4 rounded-2xl border border-line/40 bg-surface p-3 shadow-sm shrink-0"
-          aria-label="Insert table"
-        >
-          <div>
-            <p className="text-[11px] font-bold text-fg mb-1.5">
-              Insert {tableHover.r} × {tableHover.c} table
-            </p>
-            <div
-              className="grid grid-cols-8 gap-1"
-              onMouseLeave={() => setTableHover({ r: 3, c: 3 })}
-            >
-              {Array.from({ length: 64 }, (_, idx) => {
-                const r = Math.floor(idx / 8) + 1;
-                const col = (idx % 8) + 1;
-                const active = r <= tableHover.r && col <= tableHover.c;
-                return (
-                  <button
-                    key={idx}
-                    type="button"
-                    aria-label={`Insert ${r} by ${col} table`}
-                    onMouseEnter={() => setTableHover({ r, c: col })}
-                    onClick={() => {
-                      c?.insertTable({ rows: r, cols: col, withHeaderRow: true }).run();
-                      setTablePickerOpen(false);
-                    }}
-                    className={`size-4 rounded-[3px] border transition ${
-                      active
-                        ? "border-primary bg-[var(--domain-notes-tint)]"
-                        : "border-line/60 bg-soft/40 hover:border-border-strong"
-                    }`}
-                  />
-                );
-              })}
-            </div>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted">Student presets</p>
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                {
-                  label: "Comparison",
-                  html: "<table><thead><tr><th>Feature</th><th>Option A</th><th>Option B</th></tr></thead><tbody><tr><td>Summary</td><td></td><td></td></tr><tr><td>Pros</td><td></td><td></td></tr><tr><td>Cons</td><td></td><td></td></tr></tbody></table><p></p>",
-                },
-                {
-                  label: "Formula Sheet",
-                  html: "<table><thead><tr><th>Concept</th><th>Formula</th><th>Variables / Units</th></tr></thead><tbody><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></tbody></table><p></p>",
-                },
-                {
-                  label: "Pros & Cons",
-                  html: "<table><thead><tr><th>Pros</th><th>Cons</th></tr></thead><tbody><tr><td></td><td></td></tr><tr><td></td><td></td></tr></tbody></table><p></p>",
-                },
-                {
-                  label: "Study Schedule",
-                  html: "<table><thead><tr><th>Day</th><th>Topic</th><th>Goal</th><th>Done</th></tr></thead><tbody><tr><td>Mon</td><td></td><td></td><td></td></tr><tr><td>Tue</td><td></td><td></td><td></td></tr></tbody></table><p></p>",
-                },
-              ].map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => {
-                    c?.insertContent(preset.html).run();
-                    setTablePickerOpen(false);
-                  }}
-                  className="chip !min-h-7 !px-2.5 text-xs font-bold bg-soft/60 hover:bg-[var(--domain-notes-tint)]"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {mode === "rich" && inTable && (
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 shrink-0" aria-label="Table controls">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted mr-1 shrink-0">Table</span>
-          <button type="button" onClick={() => c?.addRowAfter().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface/80 hover:bg-[var(--domain-notes-tint)]">
-            + Row
-          </button>
-          <button type="button" onClick={() => c?.deleteRow().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface/80 hover:bg-[var(--domain-notes-tint)]">
-            - Row
-          </button>
-          <button type="button" onClick={() => c?.addColumnAfter().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface/80 hover:bg-[var(--domain-notes-tint)]">
-            + Col
-          </button>
-          <button type="button" onClick={() => c?.deleteColumn().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface/80 hover:bg-[var(--domain-notes-tint)]">
-            - Col
-          </button>
-          <button
-            type="button"
-            onClick={() => c?.deleteTable().run()}
-            className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface/80 text-coral hover:bg-coral/10 inline-flex items-center gap-1"
-          >
-            <Trash size={11} /> Delete table
-          </button>
-        </div>
-      )}
-
+      {/* Outline (TOC) when headings exist */}
       {(mode === "rich" ? toc.length > 0 : headings.length > 0) && (
         <div className="hidden sm:flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 shrink-0" aria-label="Heading outline">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted mr-1 shrink-0">Outline</span>
@@ -1204,73 +987,20 @@ export function NoteEditor({
         </div>
       )}
 
-      {!locked && (showMath || mode === "source") && mode !== "preview" && (
-        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5 shrink-0" aria-label="Math symbols">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted mr-1 shrink-0">Math</span>
-          <button
-            type="button"
-            onClick={() => setMathOpen(true)}
-            className="chip !min-h-7 shrink-0 text-[11px] font-bold bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)] hover:border-border-strong"
-          >
-            Equation Editor
-          </button>
-          <button
-            type="button"
-            onClick={() => setPlotOpen(true)}
-            className="chip !min-h-7 shrink-0 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]"
-          >
-            Plot Graph
-          </button>
-          <span className="mx-0.5 h-4 w-px shrink-0 bg-line/30" />
-          {["∑", "∫", "√", "π", "θ", "α", "β", "Δ", "≤", "≥", "≠", "≈", "∞", "→", "∈", "∀", "∃"].map((sym) => (
-            <button
-              key={sym}
-              type="button"
-              title={`Insert ${sym}`}
-              className="chip !min-h-7 !px-2 shrink-0 text-xs font-semibold hover:bg-[var(--domain-notes-tint)]"
-              onClick={() => {
-                if (mode === "rich" && editor) {
-                  editor.chain().focus().insertContent(sym).run();
-                } else {
-                  insertSource(sym);
-                }
-              }}
-            >
-              {sym}
-            </button>
-          ))}
-          <span className="mx-0.5 h-4 w-px shrink-0 bg-line/30" />
-          {MATH_PALETTE.map((m) => (
-            <button
-              key={m.hint}
-              type="button"
-              title={`${m.hint} ($${m.latex}$)`}
-              className="chip !min-h-7 shrink-0 font-mono text-[11px] hover:bg-[var(--domain-notes-tint)]"
-              onClick={() => {
-                if (mode === "rich" && editor) {
-                  editor.chain().focus().insertContent(`$${m.latex}$ `).run();
-                } else {
-                  insertSource(`$${m.latex}$`);
-                }
-              }}
-            >
-              <span className="font-sans font-bold mr-1">{m.label}</span>
-              <span className="opacity-65 text-[10px]">{m.hint}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div
-        ref={canvasRef}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            setSpellMenu(null);
-            setBubble(null);
-          }
-        }}
-        className="relative scroll-thin min-h-48 sm:min-h-0 flex-1 overflow-y-auto rounded-[24px] border-[1.5px] border-line bg-surface text-fg px-4 sm:px-10 py-4 sm:py-6 shadow-2xs transition-colors focus-within:border-border-strong [&_.tiptap]:mx-auto [&_.tiptap]:max-w-[760px] [&_.prose-sq]:mx-auto [&_.prose-sq]:max-w-[760px]"
-      >
+      {/* Main Note Card: Scrollable Writing Canvas + Docked Footer Toolbar */}
+      <div className="relative flex min-h-48 sm:min-h-0 flex-1 flex-col overflow-hidden rounded-[24px] border-[1.5px] border-line bg-surface text-fg shadow-2xs transition-colors focus-within:border-border-strong">
+        <div
+          ref={canvasRef}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setSpellMenu(null);
+              setBubble(null);
+              setToolsOpen(false);
+              setTablePickerOpen(false);
+            }
+          }}
+          className="relative scroll-thin flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 [&_.tiptap]:mx-auto [&_.tiptap]:max-w-[760px] [&_.prose-sq]:mx-auto [&_.prose-sq]:max-w-[760px]"
+        >
         {mode === "rich" && editor && bubble && (
           <div
             style={{ top: bubble.top, left: bubble.left, transform: "translateX(-50%)" }}
@@ -1458,6 +1188,499 @@ export function NoteEditor({
             </div>
           )}
         </div>
+
+        {/* Interactive Strobi Mascot in the blank corner/margin */}
+        {(() => {
+          const mascotMood: StrobiPose = busy
+            ? "thinking"
+            : locked || effectiveMode === "preview"
+              ? "reading"
+              : mascotOpen
+                ? "sparkle"
+                : words >= 100
+                  ? "cheering"
+                  : words === 0
+                    ? "idle"
+                    : "happy";
+          return (
+            <div className="pointer-events-none sticky bottom-3 left-0 z-10 mt-2 flex items-end justify-start">
+              <div className="pointer-events-auto relative inline-flex items-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMascotOpen((v) => !v)}
+                  aria-label="Strobi study companion"
+                  aria-expanded={mascotOpen}
+                  title="Click Strobi for quick study actions"
+                  className="group relative grid size-11 place-items-center rounded-2xl border border-line/50 bg-surface/90 shadow-xs backdrop-blur-xs transition-transform duration-200 hover:scale-110 hover:-rotate-6 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus motion-reduce:transform-none"
+                >
+                  <StrobiFace mood={mascotMood} size={32} />
+                  <span className="sr-only">Toggle Strobi companion</span>
+                </button>
+                {mascotOpen && (
+                  <div
+                    role="dialog"
+                    aria-label="Strobi study companion"
+                    className="max-w-[260px] rounded-2xl border border-line bg-surface p-2.5 shadow-md"
+                  >
+                    <div className="flex items-start justify-between gap-2 mb-1.5">
+                      <p className="text-[11px] font-bold leading-snug text-fg">
+                        {busy
+                          ? "Working on your note…"
+                          : words < 15
+                            ? "Blank page? Pick a template or type / for blocks."
+                            : "Nice flow! Need a quick study boost?"}
+                      </p>
+                      <button
+                        type="button"
+                        aria-label="Close Strobi menu"
+                        onClick={() => setMascotOpen(false)}
+                        className="grid size-5 shrink-0 place-items-center rounded-full text-muted hover:bg-soft hover:text-fg"
+                      >
+                        <X size={11} weight="bold" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {!locked && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTemplatesOpen(true);
+                            setMascotOpen(false);
+                          }}
+                          className="chip !min-h-6 !px-2 text-[10px] font-bold bg-surface-2 hover:bg-[var(--domain-notes-tint)]"
+                        >
+                          Templates
+                        </button>
+                      )}
+                      {words >= 15 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowQuizCard(true);
+                            void regenerateQuestion();
+                            setMascotOpen(false);
+                          }}
+                          className="chip !min-h-6 !px-2 text-[10px] font-bold bg-surface-2 hover:bg-[var(--domain-notes-tint)]"
+                        >
+                          Quiz me
+                        </button>
+                      )}
+                      {!locked && words >= 10 && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            void ai("summary");
+                            setMascotOpen(false);
+                          }}
+                          className="chip !min-h-6 !px-2 text-[10px] font-bold bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)] disabled:opacity-40"
+                        >
+                          Summarize
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+        </div>
+
+        {/* Contextual Bottom Trays (Table Picker, Active Table Controls, Math Bar, More Tools) */}
+        {mode === "rich" && tablePickerOpen && !locked && (
+          <div
+            className="flex flex-wrap items-start gap-4 border-t border-line/40 bg-surface-2/70 px-4 py-3 shrink-0"
+            aria-label="Insert table"
+          >
+            <div>
+              <p className="text-[11px] font-bold text-fg mb-1.5">
+                Insert {tableHover.r} × {tableHover.c} table
+              </p>
+              <div
+                className="grid grid-cols-8 gap-1"
+                onMouseLeave={() => setTableHover({ r: 3, c: 3 })}
+              >
+                {Array.from({ length: 64 }, (_, idx) => {
+                  const r = Math.floor(idx / 8) + 1;
+                  const col = (idx % 8) + 1;
+                  const active = r <= tableHover.r && col <= tableHover.c;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      aria-label={`Insert ${r} by ${col} table`}
+                      onMouseEnter={() => setTableHover({ r, c: col })}
+                      onClick={() => {
+                        c?.insertTable({ rows: r, cols: col, withHeaderRow: true }).run();
+                        setTablePickerOpen(false);
+                      }}
+                      className={`size-4 rounded-[3px] border transition ${
+                        active
+                          ? "border-primary bg-[var(--domain-notes-tint)]"
+                          : "border-line/60 bg-soft/40 hover:border-border-strong"
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-muted">Student presets</p>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  {
+                    label: "Comparison",
+                    html: "<table><thead><tr><th>Feature</th><th>Option A</th><th>Option B</th></tr></thead><tbody><tr><td>Summary</td><td></td><td></td></tr><tr><td>Pros</td><td></td><td></td></tr><tr><td>Cons</td><td></td><td></td></tr></tbody></table><p></p>",
+                  },
+                  {
+                    label: "Formula Sheet",
+                    html: "<table><thead><tr><th>Concept</th><th>Formula</th><th>Variables / Units</th></tr></thead><tbody><tr><td></td><td></td><td></td></tr><tr><td></td><td></td><td></td></tr></tbody></table><p></p>",
+                  },
+                  {
+                    label: "Pros & Cons",
+                    html: "<table><thead><tr><th>Pros</th><th>Cons</th></tr></thead><tbody><tr><td></td><td></td></tr><tr><td></td><td></td></tr></tbody></table><p></p>",
+                  },
+                  {
+                    label: "Study Schedule",
+                    html: "<table><thead><tr><th>Day</th><th>Topic</th><th>Goal</th><th>Done</th></tr></thead><tbody><tr><td>Mon</td><td></td><td></td><td></td></tr><tr><td>Tue</td><td></td><td></td><td></td></tr></tbody></table><p></p>",
+                  },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      c?.insertContent(preset.html).run();
+                      setTablePickerOpen(false);
+                    }}
+                    className="chip !min-h-7 !px-2.5 text-xs font-bold bg-surface hover:bg-[var(--domain-notes-tint)]"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {mode === "rich" && inTable && !locked && (
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar border-t border-line/40 bg-surface-2/60 px-4 py-1.5 shrink-0" aria-label="Table controls">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted mr-1 shrink-0">Table</span>
+            <button type="button" onClick={() => c?.addRowAfter().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
+              + Row
+            </button>
+            <button type="button" onClick={() => c?.deleteRow().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
+              - Row
+            </button>
+            <button type="button" onClick={() => c?.addColumnAfter().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
+              + Col
+            </button>
+            <button type="button" onClick={() => c?.deleteColumn().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
+              - Col
+            </button>
+            <button
+              type="button"
+              onClick={() => c?.deleteTable().run()}
+              className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface text-coral hover:bg-coral/10 inline-flex items-center gap-1"
+            >
+              <Trash size={11} /> Delete table
+            </button>
+          </div>
+        )}
+
+        {!locked && (showMath || mode === "source") && mode !== "preview" && (
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar border-t border-line/40 bg-surface-2/60 px-4 py-1.5 shrink-0" aria-label="Math symbols">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted mr-1 shrink-0">Math</span>
+            <button
+              type="button"
+              onClick={() => setMathOpen(true)}
+              className="chip !min-h-7 shrink-0 text-[11px] font-bold bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)] hover:border-border-strong"
+            >
+              Equation Editor
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlotOpen(true)}
+              className="chip !min-h-7 shrink-0 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]"
+            >
+              Plot Graph
+            </button>
+            <span className="mx-0.5 h-4 w-px shrink-0 bg-line/30" />
+            {["∑", "∫", "√", "π", "θ", "α", "β", "Δ", "≤", "≥", "≠", "≈", "∞", "→", "∈", "∀", "∃"].map((sym) => (
+              <button
+                key={sym}
+                type="button"
+                title={`Insert ${sym}`}
+                className="chip !min-h-7 !px-2 shrink-0 text-xs font-semibold hover:bg-[var(--domain-notes-tint)]"
+                onClick={() => {
+                  if (mode === "rich" && editor) {
+                    editor.chain().focus().insertContent(sym).run();
+                  } else {
+                    insertSource(sym);
+                  }
+                }}
+              >
+                {sym}
+              </button>
+            ))}
+            <span className="mx-0.5 h-4 w-px shrink-0 bg-line/30" />
+            {MATH_PALETTE.map((m) => (
+              <button
+                key={m.hint}
+                type="button"
+                title={`${m.hint} ($${m.latex}$)`}
+                className="chip !min-h-7 shrink-0 font-mono text-[11px] hover:bg-[var(--domain-notes-tint)]"
+                onClick={() => {
+                  if (mode === "rich" && editor) {
+                    editor.chain().focus().insertContent(`$${m.latex}$ `).run();
+                  } else {
+                    insertSource(`$${m.latex}$`);
+                  }
+                }}
+              >
+                <span className="font-sans font-bold mr-1">{m.label}</span>
+                <span className="opacity-65 text-[10px]">{m.hint}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {!locked && toolsOpen && (
+          <div
+            role="region"
+            aria-label="More study & formatting tools"
+            className="flex flex-wrap items-center gap-1.5 border-t border-line/40 bg-surface-2/80 px-3 sm:px-5 py-2 shrink-0"
+          >
+            {mode === "rich" && editor && (
+              <>
+                {tb("Undo", <ArrowUUpLeft size={15} />, () => c?.undo().run())}
+                {tb("Redo", <ArrowUUpRight size={15} />, () => c?.redo().run())}
+                <span className="mx-0.5 h-4 w-px bg-line/30" />
+                {tb("Wavy underline", <ScribbleLoop size={15} />, () => {
+                  c?.toggleMark("wavyUnderline").run();
+                  setToolsOpen(false);
+                }, editor.isActive("wavyUnderline"))}
+                {tb("Margin note", <PencilSimple size={15} />, () => {
+                  if (editor.isActive("marginNote")) {
+                    c?.unsetMark("marginNote").run();
+                    setToolsOpen(false);
+                    return;
+                  }
+                  const { empty } = editor.state.selection;
+                  if (!empty) {
+                    c?.setMark("marginNote").run();
+                    setToolsOpen(false);
+                    return;
+                  }
+                  const noteText = window.prompt("Margin note (e.g. ← Exam Q!)");
+                  if (noteText?.trim()) {
+                    const formatted = noteText.trim().startsWith("←") ? noteText.trim() : `← ${noteText.trim()}`;
+                    c?.insertContent(`<span class="margin-note">${formatted}</span> `).run();
+                  }
+                  setToolsOpen(false);
+                }, editor.isActive("marginNote"))}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTablePickerOpen((v) => !v);
+                    setToolsOpen(false);
+                  }}
+                  className={`chip !min-h-7 !px-2.5 text-[11px] font-bold inline-flex items-center gap-1 ${
+                    tablePickerOpen ? "bg-ink text-paper" : "bg-surface hover:bg-[var(--domain-notes-tint)]"
+                  }`}
+                >
+                  <TableIcon size={13} /> Table
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowMath((v) => !v);
+                setToolsOpen(false);
+              }}
+              className={`chip !min-h-7 !px-2.5 text-[11px] font-bold inline-flex items-center gap-1 ${
+                showMath ? "bg-ink text-paper" : "bg-surface hover:bg-[var(--domain-notes-tint)]"
+              }`}
+            >
+              <FunctionIcon size={13} weight="bold" /> Math Bar
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlotOpen(true);
+                setToolsOpen(false);
+              }}
+              className="chip !min-h-7 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)] inline-flex items-center gap-1"
+            >
+              <ChartLineUp size={13} /> Plot 2D
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMermaid(true);
+                setToolsOpen(false);
+              }}
+              className="chip !min-h-7 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)] inline-flex items-center gap-1"
+            >
+              <Graph size={13} /> Diagram
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMarkmapOpen(true);
+                setToolsOpen(false);
+              }}
+              className="chip !min-h-7 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)] inline-flex items-center gap-1"
+            >
+              <TreeStructure size={13} /> Mind Map
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTemplatesOpen(true);
+                setToolsOpen(false);
+              }}
+              className="chip !min-h-7 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)] inline-flex items-center gap-1"
+            >
+              <FileText size={13} /> Templates
+            </button>
+            <button
+              type="button"
+              onClick={() => setGhostAi((v) => !v)}
+              title="Inline AI Ghost Text (when local model is loaded in RAM, press Tab to accept)"
+              className={`chip !min-h-7 !px-2.5 text-[11px] font-bold transition ${
+                ghostAi ? "border-border-strong bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]" : "bg-surface text-muted"
+              }`}
+            >
+              Ghost {ghostAi ? "On" : "Off"}
+            </button>
+            {mode === "source" && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const before = content;
+                  const { text, fixedCount } = await fixMarkdownSpelling(before);
+                  if (fixedCount > 0) {
+                    setBoth(text);
+                    strobiSay(`Fixed ${fixedCount} spelling ${fixedCount === 1 ? "typo" : "typos"}`, "tip", {
+                      action: { label: "Undo", onClick: () => setBoth(before) },
+                    });
+                  } else {
+                    strobiSay("No unambiguous typos found.", "tip");
+                  }
+                  setToolsOpen(false);
+                }}
+                className="chip !min-h-7 !px-2.5 text-[11px] font-bold bg-surface hover:border-ink transition-colors"
+              >
+                Fix spelling
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Docked Note Footer Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/40 bg-surface/95 px-3 sm:px-5 py-1.5 shrink-0">
+          {!locked ? (
+            <div className="flex flex-wrap items-center gap-0.5">
+              {mode === "rich" && editor && (
+                <>
+                  {tb("Normal text", <span className="font-serif text-[13px] font-semibold">T</span>, () => c?.setParagraph().run(), editor.isActive("paragraph") && !editor.isActive("heading"))}
+                  {tb("Heading 1", <span className="text-[11px] tracking-tight">H1</span>, () => c?.toggleHeading({ level: 1 }).run(), editor.isActive("heading", { level: 1 }))}
+                  {tb("Heading 2", <span className="text-[11px] tracking-tight">H2</span>, () => c?.toggleHeading({ level: 2 }).run(), editor.isActive("heading", { level: 2 }))}
+                  {tb("Heading 3", <span className="text-[11px] tracking-tight">H3</span>, () => c?.toggleHeading({ level: 3 }).run(), editor.isActive("heading", { level: 3 }))}
+                  <span className="mx-1 h-4 w-px bg-line/30" />
+                  {tb("Bold", <TextB size={15} weight="bold" />, () => c?.toggleBold().run(), editor.isActive("bold"))}
+                  {tb("Italic", <TextItalic size={15} />, () => c?.toggleItalic().run(), editor.isActive("italic"))}
+                  {tb("Underline", <TextUnderline size={15} />, () => c?.toggleUnderline().run(), editor.isActive("underline"))}
+                  {tb("Highlight", <Highlighter size={15} />, () => c?.toggleHighlight().run(), editor.isActive("highlight"))}
+                  {tb("Link", <LinkIcon size={15} />, () => {
+                    if (editor.isActive("link")) {
+                      c?.unsetLink().run();
+                      return;
+                    }
+                    const url = window.prompt("Enter URL (https://...)");
+                    if (url?.trim()) c?.setLink({ href: url.trim() }).run();
+                  }, editor.isActive("link"))}
+                  <span className="mx-1 h-4 w-px bg-line/30" />
+                  {tb("Bullet list", <ListBullets size={15} />, () => c?.toggleBulletList().run(), editor.isActive("bulletList"))}
+                  {tb("Task list", <ListChecks size={15} />, () => c?.toggleTaskList().run(), editor.isActive("taskList"))}
+                  {tb("Quote", <Quotes size={15} />, () => c?.toggleBlockquote().run(), editor.isActive("blockquote"))}
+                  {tb("Code block", <Code size={15} />, () => c?.toggleCodeBlock().run(), editor.isActive("codeBlock"))}
+                  <span className="mx-1 h-4 w-px bg-line/30" />
+                </>
+              )}
+              <label
+                aria-label="Insert image"
+                title="Insert image"
+                className="inline-flex h-7 min-w-7 cursor-pointer items-center justify-center rounded-lg px-1.5 text-muted transition hover:bg-soft hover:text-fg"
+              >
+                <ImageIcon size={15} />
+                <input
+                  type="file"
+                  hidden
+                  accept="image/*"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void insertImageFile(f);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              {tb(
+                dictation.listening ? "Stop dictation" : "Voice dictation",
+                dictation.listening ? <MicrophoneSlash size={15} weight="fill" /> : <Microphone size={15} />,
+                dictation.toggle,
+                dictation.listening
+              )}
+              <button
+                type="button"
+                aria-label="More formatting and study tools"
+                aria-expanded={toolsOpen}
+                title="More tools (Table, Math, Diagram, Mind Map, Templates)"
+                onClick={() => setToolsOpen((v) => !v)}
+                className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] font-bold transition ${
+                  toolsOpen ? "bg-ink text-paper" : "text-muted hover:bg-soft hover:text-fg"
+                }`}
+              >
+                <Plus size={13} weight="bold" className={`transition-transform ${toolsOpen ? "rotate-45" : ""}`} />
+                <span className="hidden sm:inline">Tools</span>
+              </button>
+            </div>
+          ) : (
+            <span className="text-[11px] font-bold text-muted">Read-only mode</span>
+          )}
+
+          <div className="flex items-center gap-2 ml-auto text-[11px] text-muted">
+            <span className="num">
+              {words} words · ~{Math.max(1, Math.ceil(words / 200))} min
+              <span className="hidden md:inline"> · autosaved</span>
+            </span>
+            {!locked && (
+              <div className="relative inline-flex items-center">
+                <select
+                  aria-label="AI actions"
+                  disabled={busy}
+                  className="appearance-none rounded-full border border-line bg-surface py-1 pl-2.5 pr-6 text-[11px] font-bold text-fg hover:border-ink cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                  value=""
+                  onChange={(e) => void ai(e.target.value as AiAction)}
+                >
+                  <option value="">
+                    {busy
+                      ? aiPct !== null && aiPct < 98
+                        ? `AI… ${aiPct}%`
+                        : "Thinking…"
+                      : "AI"}
+                  </option>
+                  {AI_ACTIONS.map((a) => (
+                    <option key={a.id} value={a.id}>{a.label}</option>
+                  ))}
+                </select>
+                <MagicWand size={12} className="pointer-events-none absolute right-2 text-violet" aria-hidden />
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
       {pendingAiReview && (
@@ -1525,25 +1748,7 @@ export function NoteEditor({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted px-1 shrink-0">
-        <span className="num">{words} words · ~{Math.max(1, Math.ceil(words / 200))} min read · autosaved locally</span>
-        <div className="flex max-w-full flex-wrap items-center gap-1.5">
-          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-[var(--domain-notes-text)]">
-            <Sparkle size={12} weight="fill" /> AI:
-          </span>
-          {AI_ACTIONS.slice(0, 3).map((a) => (
-            <button
-              key={a.id}
-              type="button"
-              disabled={busy}
-              onClick={() => void ai(a.id)}
-              className="shrink-0 whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] font-bold text-fg hover:border-border-strong hover:bg-[var(--domain-notes-tint)] transition disabled:opacity-40"
-            >
-              {a.label}
-            </button>
-          ))}
-        </div>
-      </div>
+
 
       <MarkmapModal
         open={markmapOpen}
