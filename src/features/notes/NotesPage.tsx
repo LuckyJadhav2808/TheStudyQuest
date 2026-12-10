@@ -16,7 +16,7 @@ import { deleteWithUndo, useRows } from "@/features/shared/hooks";
 import { MarkdownView } from "@/lib/MarkdownView";
 import { hydrateCloudRow } from "@/lib/cloudSync";
 import { useIsDesktop } from "@/components/ui/useMedia";
-import { importMarkdownFiles } from "./noteActions";
+import { importMarkdownFiles, importMarkdownText } from "./noteActions";
 import { NoteEditor } from "./NoteEditor";
 import { FlashcardReviewModal } from "./FlashcardReviewModal";
 
@@ -47,6 +47,8 @@ export function NotesPage() {
   const [focusMode, setFocusMode] = useState(false);
   const [print, setPrint] = useState({ theme: "modern" });
   const [rename, setRename] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [pasteMd, setPasteMd] = useState("");
   const [newFolder, setNewFolder] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [notesGridRef] = useAutoAnimate<HTMLDivElement>();
@@ -209,7 +211,7 @@ export function NotesPage() {
           <button
             type="button"
             className="btn btn-ghost btn-sm gap-1.5"
-            onClick={() => fileRef.current?.click()}
+            onClick={() => setImportOpen(true)}
           >
             <UploadSimple size={15} weight="bold" /> Import
           </button>
@@ -527,6 +529,55 @@ export function NotesPage() {
           </>
         )}
       </div>
+
+      <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Import Note">
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line/50 bg-surface-2 p-3">
+            <div>
+              <p className="text-xs font-extrabold text-fg">Upload Markdown, Text, or HTML file</p>
+              <p className="text-[11px] text-muted">Supports .md, .markdown, .txt, and .html</p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm gap-1.5"
+              onClick={() => {
+                setImportOpen(false);
+                fileRef.current?.click();
+              }}
+            >
+              <UploadSimple size={14} weight="bold" /> Choose File
+            </button>
+          </div>
+          <div className="space-y-2">
+            <p className="text-xs font-extrabold text-fg">Or paste raw Markdown code</p>
+            <textarea
+              value={pasteMd}
+              onChange={(e) => setPasteMd(e.target.value)}
+              placeholder={"# Topic Title\n\nPaste Markdown notes, tables, or ```sketch blocks here..."}
+              rows={7}
+              className="w-full rounded-2xl border border-line/60 bg-soft/40 p-3 font-mono text-xs text-fg outline-none focus:border-border-strong focus:bg-surface"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setImportOpen(false)} className="btn btn-ghost btn-sm">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!pasteMd.trim()}
+                onClick={async () => {
+                  const nid = await importMarkdownText(pasteMd);
+                  setPasteMd("");
+                  setImportOpen(false);
+                  if (nid) void setId(nid);
+                }}
+                className="btn btn-lime btn-sm disabled:opacity-40"
+              >
+                Create Note
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
 
       <Modal open={rename !== null} onClose={() => setRename(null)} title="Rename note">
         <form

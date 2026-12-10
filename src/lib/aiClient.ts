@@ -172,5 +172,9 @@ export async function streamAI(
   }
 }
 
-export const askAI = (prompt: string, system?: string, onProgress?: (pct: number) => void): Promise<string> =>
-  streamAI([{ role: "user", content: prompt }], { system, onProgress });
+export const askAI = (
+  prompt: string,
+  system?: string,
+  onProgress?: (pct: number) => void,
+  signal?: AbortSignal
+): Promise<string> => streamAI([{ role: "user", content: prompt }], { system, onProgress, signal });

@@ -34,7 +34,7 @@ import { solveNaturalMathPrompt } from "@/lib/mathSolver";
 import { useDictation } from "@/lib/useDictation";
 import { strobiSay, strobiToast } from "@/features/strobi/toast";
 import { MATH_PALETTE } from "./autocompleteDataset";
-import { AI_ACTIONS, copyCleanHtml, EXPORT_THEMES, exportNote, htmlToStudyMarkdown, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
+import { AI_ACTIONS, copyCleanHtml, EXPORT_THEMES, exportNote, htmlToStudyMarkdown, isUntitledTitle, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
 import { MermaidModal } from "./MermaidModal";
 import { MarkmapModal } from "./MarkmapModal";
 import { MathModal } from "./MathModal";
@@ -159,6 +159,8 @@ export function NoteEditor({
   const suggestedTags = useMemo(() => suggestTags(content, note.tags, 3), [content, note.tags]);
   const canvasRef = useRef<HTMLDivElement>(null);
   const src = useRef<HTMLTextAreaElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const aiAbortRef = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const latest = useRef(content);
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
@@ -437,11 +439,20 @@ export function NoteEditor({
     () => strobiSay("Voice dictation is not supported in this browser.", "error")
   );
 
+  const applyAutoTitle = (candidate?: string) => {
+    const clean = candidate?.trim();
+    if (!clean || !isUntitledTitle(note.title)) return;
+    if (titleInputRef.current) titleInputRef.current.value = clean;
+    void notesRepo.update(note.id, { title: clean });
+  };
+
   async function ai(action: AiAction) {
     if (!action) return;
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
     setBusy(true);
-    setAiPct(null);
-    setAiStatus("");
+    setAiPct(5);
+    setAiStatus("Starting…");
     try {
       const before = mode === "rich" && editor ? editor.getMarkdown() : content;
       let explicitSyllabus: string | undefined;
@@ -458,6 +469,8 @@ export function NoteEditor({
             const pasted = window.prompt("Paste the next 2–3 syllabus topics to expand & append after your current notes:");
             if (!pasted?.trim()) {
               setBusy(false);
+              setAiPct(null);
+              setAiStatus("");
               return;
             }
             explicitSyllabus = pasted.trim();
@@ -473,8 +486,10 @@ export function NoteEditor({
           setAiPct(pct);
           if (status) setAiStatus(status);
         },
-        explicitSyllabus
+        explicitSyllabus,
+        ctrl.signal
       );
+      if (r.suggestedTitle) applyAutoTitle(r.suggestedTitle);
       if (r.content) {
         const base = before.trimEnd();
         const isAppend = Boolean(base) && r.content.startsWith(base) && r.content.length > base.length;
@@ -497,8 +512,13 @@ export function NoteEditor({
         strobiSay(r.message, "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
       } else strobiSay(r.message, "tip");
     } catch (e) {
-      strobiSay(e instanceof Error ? e.message : "AI failed", "error");
+      if (e instanceof DOMException && e.name === "AbortError") {
+        strobiSay("Generation stopped.", "tip");
+      } else {
+        strobiSay(e instanceof Error ? e.message : "AI failed", "error");
+      }
     }
+    aiAbortRef.current = null;
     setAiPct(null);
     setAiStatus("");
     setBusy(false);
@@ -734,6 +754,7 @@ export function NoteEditor({
       {/* Editorial Title + Mode Switcher + Read-Only Lock */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 shrink-0">
         <input
+          ref={titleInputRef}
           readOnly={locked}
           className="w-full sm:w-auto min-w-0 sm:flex-1 bg-transparent font-display text-xl sm:text-3xl font-extrabold tracking-tight text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus/40 rounded-lg placeholder:text-muted"
           aria-label="Note title"
@@ -1473,11 +1494,18 @@ export function NoteEditor({
 
       {busy && aiPct !== null && (
         <div className="flex items-center gap-2 rounded-xl border border-line/40 bg-surface-2 px-3 py-1.5 text-[11px] font-bold text-muted shrink-0">
-          <span className="truncate max-w-[260px]">{aiStatus || "Local AI"}</span>
+          <span className="truncate max-w-[260px]">{aiStatus || "Working…"}</span>
           <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-soft">
             <div className="h-full rounded-full bg-primary transition-[width] duration-200" style={{ width: `${Math.max(4, aiPct)}%` }} />
           </div>
           <span className="num shrink-0">{aiPct}%</span>
+          <button
+            type="button"
+            onClick={() => aiAbortRef.current?.abort()}
+            className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] font-bold text-fg hover:border-danger hover:text-danger transition"
+          >
+            Stop
+          </button>
         </div>
       )}
 
@@ -1545,12 +1573,13 @@ export function NoteEditor({
                 setPdfBusy(true);
                 try {
                   const { pdfToFullMarkdown } = await import("@/lib/pdfSections");
-                  const { markdown } = await pdfToFullMarkdown(pendingPdf);
+                  const { title: pdfTitle, markdown } = await pdfToFullMarkdown(pendingPdf);
                   if (mode === "rich" && editor) {
                     editor.chain().focus().insertContent(markdown, { contentType: "markdown" }).run();
                   } else {
                     insertSource(`\n${markdown}\n`);
                   }
+                  applyAutoTitle(pdfTitle || pendingPdf.name.replace(/\.pdf$/i, ""));
                   strobiSay(`Converted ${pendingPdf.name} to full Markdown`, "tip");
                   setPendingPdf(null);
                 } catch {
@@ -1572,12 +1601,13 @@ export function NoteEditor({
                 setPdfBusy(true);
                 try {
                   const { summarizePdfToMarkdown } = await import("@/lib/pdfSections");
-                  const { markdown } = await summarizePdfToMarkdown(pendingPdf);
+                  const { title: pdfTitle, markdown } = await summarizePdfToMarkdown(pendingPdf);
                   if (mode === "rich" && editor) {
                     editor.chain().focus().insertContent(markdown, { contentType: "markdown" }).run();
                   } else {
                     insertSource(`\n${markdown}\n`);
                   }
+                  applyAutoTitle(pdfTitle || pendingPdf.name.replace(/\.pdf$/i, ""));
                   strobiSay(`Summarized ${pendingPdf.name} into study notes`, "tip");
                   setPendingPdf(null);
                 } catch {

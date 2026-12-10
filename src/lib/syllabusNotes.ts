@@ -103,15 +103,21 @@ const SYSTEM_PROMPT = [
 export async function generateSyllabusNotesWithCloud(
   topics: string[],
   noteTitle: string,
-  onProgress?: (pct: number, status?: string) => void
-): Promise<string> {
+  onProgress?: (pct: number, status?: string) => void,
+  signal?: AbortSignal
+): Promise<{ markdown: string; aborted: boolean; completedBatches: number; totalBatches: number }> {
   const batches = batchItems(topics, 2);
   const sections: string[] = [];
+  let aborted = false;
 
   for (let i = 0; i < batches.length; i++) {
+    if (signal?.aborted) {
+      aborted = true;
+      break;
+    }
     const batch = batches[i];
     const pct = Math.round(10 + (i / batches.length) * 85);
-    onProgress?.(pct, `Generating topics ${i * 2 + 1}–${i * 2 + batch.length} of ${topics.length}…`);
+    onProgress?.(pct, `Batch ${i + 1}/${batches.length} · Topics ${i * 2 + 1}–${i * 2 + batch.length} of ${topics.length}…`);
 
     const topicList = batch.map((t, idx) => `${i * 2 + idx + 1}. ${t}`).join("\n");
     const prompt = [
@@ -124,11 +130,24 @@ export async function generateSyllabusNotesWithCloud(
       .filter(Boolean)
       .join("\n");
 
-    const raw = await askAI(prompt, SYSTEM_PROMPT);
-    const cleaned = stripOuterMarkdownFence(raw);
-    if (cleaned) sections.push(cleaned);
+    try {
+      const raw = await askAI(prompt, SYSTEM_PROMPT, undefined, signal);
+      const cleaned = stripOuterMarkdownFence(raw);
+      if (cleaned) sections.push(cleaned);
+    } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+        aborted = true;
+        break;
+      }
+      throw err;
+    }
   }
 
-  onProgress?.(98, "Formatting notes…");
-  return sections.join("\n\n---\n\n");
+  onProgress?.(98, aborted ? "Stopping…" : "Formatting notes…");
+  return {
+    markdown: sections.join("\n\n---\n\n"),
+    aborted,
+    completedBatches: sections.length,
+    totalBatches: batches.length,
+  };
 }

@@ -256,6 +256,35 @@ export async function copyCleanHtml(note: Note): Promise<void> {
   }
 }
 
+/** Returns true when a note has no meaningful custom title yet. */
+export function isUntitledTitle(title?: string): boolean {
+  const clean = (title ?? "").trim();
+  return !clean || /^untitled(?:\s+note)?$/i.test(clean);
+}
+
+/** Extracts a concise note title from the first Markdown heading or non-empty line. */
+export function extractAutoTitle(md: string, fallback = "Study Notes"): string {
+  const heading = /^#{1,3}\s+(.+)$/m.exec(md);
+  if (heading?.[1]?.trim()) return heading[1].trim().slice(0, 72);
+  const firstLine = md
+    .split(/\r?\n/)
+    .map((l) => l.replace(/^[\s\-*•\d.)]+/, "").trim())
+    .find((l) => l.length >= 2);
+  return (firstLine || fallback).slice(0, 72);
+}
+
+/** Creates a new note from raw Markdown text (with optional YAML front-matter). */
+export async function importMarkdownText(raw: string, fallbackTitle = "Imported Note"): Promise<string | null> {
+  if (!raw.trim()) return null;
+  const parsed = parseFrontMatter(raw);
+  const h1 = /^#\s+(.+)$/m.exec(parsed.body);
+  const title = parsed.title || (h1 ? h1[1].trim() : extractAutoTitle(parsed.body, fallbackTitle));
+  const tags = parsed.tags.length > 0 ? parsed.tags : ["imported"];
+  const n = await notesRepo.add({ title, content: parsed.body, tags });
+  emit("note.created", { title });
+  return n.id;
+}
+
 export async function importMarkdownFiles(
   files: FileList | File[],
   pdfMode: "full" | "summary" = "summary"
@@ -287,13 +316,8 @@ export async function importMarkdownFiles(
       emit("note.created", { title });
       lastId = n.id;
     } else {
-      const parsed = parseFrontMatter(raw);
-      const h1 = /^#\s+(.+)$/m.exec(parsed.body);
-      const title = parsed.title || (h1 ? h1[1].trim() : f.name.replace(/\.\w+$/, ""));
-      const tags = parsed.tags.length > 0 ? parsed.tags : ["imported"];
-      const n = await notesRepo.add({ title, content: parsed.body, tags });
-      emit("note.created", { title });
-      lastId = n.id;
+      const nid = await importMarkdownText(raw, f.name.replace(/\.\w+$/, ""));
+      if (nid) lastId = nid;
     }
   }
   return lastId;
@@ -534,8 +558,9 @@ export async function runAiAction(
   action: AiAction,
   note: Note,
   onProgress?: (pct: number, status?: string) => void,
-  explicitSyllabus?: string
-): Promise<{ content: string | null; message: string }> {
+  explicitSyllabus?: string,
+  signal?: AbortSignal
+): Promise<{ content: string | null; message: string; suggestedTitle?: string }> {
   const src = note.content.slice(0, 12000);
   if (!src.trim() && !explicitSyllabus?.trim() && action !== "beautify") {
     return { content: null, message: "Add some note text first so AI has material to work with." };
@@ -574,18 +599,26 @@ export async function runAiAction(
 
       const prefix = note.content.trimEnd() ? `${note.content.trimEnd()}\n\n` : "";
       if (useCloud) {
-        const generated = await generateSyllabusNotesWithCloud(topics, note.title, onProgress);
-        if (generated.trim()) {
+        const res = await generateSyllabusNotesWithCloud(topics, note.title, onProgress, signal);
+        if (res.markdown.trim()) {
+          const suggestedTitle = isUntitledTitle(note.title) ? extractAutoTitle(res.markdown, topics[0]) : undefined;
           return {
-            content: `${prefix}${generated}\n`,
-            message: `Generated visual notes for ${topics.length} topic${topics.length === 1 ? "" : "s"} (Cloud AI)`,
+            content: `${prefix}${res.markdown}\n`,
+            message: res.aborted
+              ? `Stopped after ${res.completedBatches}/${res.totalBatches} batches — kept generated notes.`
+              : `Generated visual notes for ${topics.length} topic${topics.length === 1 ? "" : "s"} (Cloud AI)`,
+            suggestedTitle,
           };
+        }
+        if (res.aborted) {
+          return { content: null, message: "Generation stopped." };
         }
       }
 
       const wikiNotes = await fetchWikiTopicNotes(topics.join(" "));
       if (wikiNotes) {
-        return { content: `${prefix}${wikiNotes}\n`, message: "Topic notes generated (Wikipedia + TextRank)" };
+        const suggestedTitle = isUntitledTitle(note.title) ? extractAutoTitle(wikiNotes, topics[0]) : undefined;
+        return { content: `${prefix}${wikiNotes}\n`, message: "Topic notes generated (Wikipedia + TextRank)", suggestedTitle };
       }
       return { content: null, message: "Connect online (Wikipedia) or enable Cloud AI (Puter) in Settings to expand syllabus topics." };
     }
