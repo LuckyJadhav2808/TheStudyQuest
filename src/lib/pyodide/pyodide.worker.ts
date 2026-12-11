@@ -1,15 +1,24 @@
 /// <reference lib="webworker" />
-import { expose, type ProxyMarked } from "comlink";
+import { createStdinReader, type PyResult } from "./result";
 
-export interface PyResult { stdout: string; stderr: string; error?: string; images: string[]; value?: string }
+export type { PyResult };
+
 interface PyodideLike {
   runPythonAsync: (code: string) => Promise<unknown>;
   runPython: (code: string) => unknown;
   loadPackagesFromImports: (code: string) => Promise<void>;
   setStdout: (o: { batched: (s: string) => void }) => void;
   setStderr: (o: { batched: (s: string) => void }) => void;
+  setStdin?: (o: { stdin: () => string | null }) => void;
   FS: { writeFile: (p: string, d: string | Uint8Array) => void; unlink: (p: string) => void };
 }
+
+type WorkerReq =
+  | { id: number; type: "init" }
+  | { id: number; type: "run"; code: string; stdin?: string }
+  | { id: number; type: "writeFile"; path: string; data: string | Uint8Array }
+  | { id: number; type: "removeFile"; path: string };
+
 const CDN = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/";
 let py: PyodideLike | null = null;
 
@@ -27,44 +36,90 @@ def __sq_figs():
     plt.close('all')
     return out
 `;
-const api = {
-  async init(onProgress?: ((msg: string) => void) & ProxyMarked): Promise<void> {
-    if (py) return;
-    onProgress?.("Downloading Python runtime");
-    const url = CDN + "pyodide.mjs";
-    const mod = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url)) as { loadPyodide: (o: { indexURL: string }) => Promise<PyodideLike> };
-    py = await mod.loadPyodide({ indexURL: CDN });
-    onProgress?.("Preparing environment");
-    py.runPython("import os; os.environ['MPLBACKEND']='AGG'");
-    py.runPython(FIGS);
-    onProgress?.("Ready");
-  },
-  async run(code: string): Promise<PyResult> {
-    if (!py) throw new Error("Python is not loaded yet");
-    let stdout = "", stderr = "";
-    py.setStdout({ batched: (s) => { stdout += s + "\n"; } });
-    py.setStderr({ batched: (s) => { stderr += s + "\n"; } });
-    const res: PyResult = { stdout: "", stderr: "", images: [] };
-    try {
-      await py.loadPackagesFromImports(code);
-      const v = await py.runPythonAsync(code);
-      if (v !== undefined && v !== null) res.value = String(v);
-    } catch (e) {
-      res.error = e instanceof Error ? e.message : String(e);
+
+async function loadPyodideRuntime(): Promise<PyodideLike> {
+  const g = globalThis as typeof globalThis & {
+    importScripts?: (...urls: string[]) => void;
+    loadPyodide?: (o: { indexURL: string }) => Promise<PyodideLike>;
+  };
+  if (typeof g.loadPyodide !== "function" && typeof g.importScripts === "function") {
+    g.importScripts(CDN + "pyodide.js");
+  }
+  if (typeof g.loadPyodide === "function") {
+    return g.loadPyodide({ indexURL: CDN });
+  }
+  const url = CDN + "pyodide.mjs";
+  const mod = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url)) as {
+    loadPyodide: (o: { indexURL: string }) => Promise<PyodideLike>;
+  };
+  return mod.loadPyodide({ indexURL: CDN });
+}
+
+async function initRuntime(): Promise<void> {
+  if (py) return;
+  self.postMessage({ type: "progress", message: "Downloading Python runtime" });
+  py = await loadPyodideRuntime();
+  self.postMessage({ type: "progress", message: "Preparing environment" });
+  py.runPython("import os; os.environ['MPLBACKEND']='AGG'");
+  py.runPython(FIGS);
+  self.postMessage({ type: "progress", message: "Ready" });
+}
+
+async function runCode(code: string, stdin?: string): Promise<PyResult> {
+  if (!py) throw new Error("Python is not loaded yet");
+  let stdout = "";
+  let stderr = "";
+  py.setStdout({ batched: (s) => { stdout += s + "\n"; } });
+  py.setStderr({ batched: (s) => { stderr += s + "\n"; } });
+  py.setStdin?.({ stdin: createStdinReader(stdin) });
+  const res: PyResult = { stdout: "", stderr: "", images: [] };
+  try {
+    await py.loadPackagesFromImports(code);
+    const v = await py.runPythonAsync(code);
+    if (v !== undefined && v !== null) res.value = String(v);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    res.error = /EOFError|Errno 29|I\/O error/i.test(msg)
+      ? `${msg}\n\nTip: Your code called input(). Add one value per line in the Stdin box and click Run.`
+      : msg;
+  }
+  try {
+    const figs = py.runPython("__sq_figs()") as { toJs?: () => string[]; destroy?: () => void } | string[];
+    res.images = Array.isArray(figs) ? figs : figs.toJs?.() ?? [];
+  } catch {
+    /* no figures */
+  }
+  res.stdout = stdout;
+  res.stderr = stderr;
+  return res;
+}
+
+self.onmessage = async (ev: MessageEvent<WorkerReq>) => {
+  const msg = ev.data;
+  if (!msg || typeof msg.id !== "number") return;
+  try {
+    if (msg.type === "init") {
+      await initRuntime();
+      self.postMessage({ id: msg.id, ok: true, result: null });
+    } else if (msg.type === "run") {
+      const result = await runCode(msg.code, msg.stdin);
+      self.postMessage({ id: msg.id, ok: true, result });
+    } else if (msg.type === "writeFile") {
+      py?.FS.writeFile(msg.path, msg.data);
+      self.postMessage({ id: msg.id, ok: true, result: null });
+    } else if (msg.type === "removeFile") {
+      try {
+        py?.FS.unlink(msg.path);
+      } catch {
+        /* ignore missing file */
+      }
+      self.postMessage({ id: msg.id, ok: true, result: null });
     }
-    try {
-      const figs = py.runPython("__sq_figs()") as { toJs?: () => string[]; destroy?: () => void } | string[];
-      res.images = Array.isArray(figs) ? figs : figs.toJs?.() ?? [];
-    } catch { /* no figures */ }
-    res.stdout = stdout; res.stderr = stderr;
-    return res;
-  },
-  async writeFile(path: string, data: string | Uint8Array): Promise<void> {
-    py?.FS.writeFile(path, data);
-  },
-  async removeFile(path: string): Promise<void> {
-    try { py?.FS.unlink(path); } catch { /* ignore missing file */ }
-  },
+  } catch (err) {
+    self.postMessage({
+      id: msg.id,
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 };
-export type PyWorkerApi = typeof api;
-expose(api);

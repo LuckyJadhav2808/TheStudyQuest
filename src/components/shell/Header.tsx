@@ -3,11 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import NumberFlow from "@number-flow/react";
-import { CloudArrowUp, Coins, Command, DotsNine, Fire, Lightning, MagnifyingGlass, Moon, PawPrint, Plus, Sun, Timer, WifiSlash } from "@phosphor-icons/react";
+import { Coins, Command, DotsNine, Fire, Lightning, MagnifyingGlass, Moon, PawPrint, Plus, Sun, Timer, WifiSlash } from "@phosphor-icons/react";
 import { useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
 import { useTimer } from "@/features/timer/useTimer";
-import { syncWithCloud, useSyncQueue } from "@/lib/cloudSync";
 import { resolveTheme, switchThemeWithRipple } from "@/lib/themeRipple";
 import { fmtClock } from "@/lib/utils";
 import { useUI } from "./ui-store";
@@ -24,7 +23,6 @@ export function Header() {
   const g = useGame();
   const t = useTimer();
   const ui = useUI();
-  const syncQueue = useSyncQueue();
   const path = usePathname();
   const showMobileTimer = (t.running || t.rem < t.total) && path !== "/timer";
   const [mounted, setMounted] = useState(false);
@@ -98,23 +96,6 @@ export function Header() {
             <WifiSlash size={15} weight="bold" />
             <span className="hidden sm:inline">Offline</span>
           </span>
-        )}
-
-        {(syncQueue.pending > 0 || syncQueue.syncing) && (
-          <button
-            type="button"
-            onClick={() => {
-              if (ui.online && !syncQueue.syncing) void syncWithCloud().catch(() => undefined);
-            }}
-            className="chip bg-[var(--warning-tint)] text-[var(--warning-text)] font-bold text-xs"
-            title={syncQueue.syncing ? "Syncing changes to cloud…" : `${syncQueue.pending} offline change(s) pending sync`}
-            role="status"
-          >
-            <CloudArrowUp size={15} weight="bold" className={syncQueue.syncing ? "animate-pulse" : ""} />
-            <span className="hidden sm:inline">
-              {syncQueue.syncing ? "Syncing…" : `Pending sync (${syncQueue.pending})`}
-            </span>
-          </button>
         )}
 
         {/* Streak chip - single source of truth from useGame */}
