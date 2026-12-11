@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowsClockwise, Check, Copy, Eye, FilePlus, Play, Robot, TerminalWindow, Trash, X } from "@phosphor-icons/react";
+import { ArrowsClockwise, Check, Copy, CopySimple, DownloadSimple, Eye, FilePlus, FloppyDisk, PencilSimple, Play, Robot, TerminalWindow, Trash, X } from "@phosphor-icons/react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
@@ -10,10 +10,12 @@ import { Select } from "@/components/ui/fields";
 import { db } from "@/core/db";
 import { emit } from "@/core/events";
 import { codeFilesRepo } from "@/core/repos";
+import { deleteWithUndo } from "@/features/shared/hooks";
 import { streamAI } from "@/lib/aiClient";
 import { MarkdownView } from "@/lib/MarkdownView";
 import { restartKernel, runPython, useKernel } from "@/lib/pyodide/kernel";
 import { strobiSay } from "@/features/strobi/toast";
+import { downloadBlob } from "@/lib/utils";
 import { RUNNABLE_NOTE, jsDoc, langOf, syntaxCheck, toJs, webDoc } from "./runners";
 import type { CmTheme } from "./CodeEditor";
 
@@ -44,7 +46,11 @@ const AI_ACTIONS = [
 ] as const;
 
 export function CodeWorkspace({ project }: { project: Project }) {
-  const files = useLiveQuery(() => db.codeFiles.where("project").equals(project).toArray(), [project], undefined);
+  const files = useLiveQuery(
+    () => db.codeFiles.where("project").equals(project).filter((f) => !f.deletedAt).toArray(),
+    [project],
+    undefined
+  );
   const [open, setOpen] = useState<string[]>([]);
   const [active, setActive] = useState<string | null>(null);
   const [theme, setTheme] = useState<CmTheme>("one-dark");
@@ -59,6 +65,9 @@ export function CodeWorkspace({ project }: { project: Project }) {
   const [copied, setCopied] = useState(false);
   const [addingFile, setAddingFile] = useState(false);
   const [newFileName, setNewFileName] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [savedNotice, setSavedNotice] = useState(false);
   const [ai, setAi] = useState({ out: "", busy: false });
   const frame = useRef<HTMLIFrameElement>(null);
   const kernel = useKernel();
@@ -174,6 +183,31 @@ export function CodeWorkspace({ project }: { project: Project }) {
     setAddingFile(false);
   };
 
+  const saveNow = useCallback(async () => {
+    if (!cur) return;
+    clearTimeout(timer.current);
+    await codeFilesRepo.update(cur.id, { content: value });
+    setSavedNotice(true);
+    setTimeout(() => setSavedNotice(false), 1400);
+  }, [cur, value]);
+
+  const commitRename = async (id: string) => {
+    const nextName = renameDraft.trim();
+    setRenamingId(null);
+    if (!nextName) return;
+    await codeFilesRepo.update(id, { name: nextName, language: langOf(nextName) });
+    strobiSay(`Renamed to ${nextName}`, "tip");
+  };
+
+  const duplicateFile = async (f: { name: string; content: string }) => {
+    const dot = f.name.lastIndexOf(".");
+    const copyName = dot > 0 ? `${f.name.slice(0, dot)}-copy${f.name.slice(dot)}` : `${f.name}-copy`;
+    const created = await codeFilesRepo.add({ project, name: copyName, content: f.content, language: langOf(copyName) });
+    setActive(created.id);
+    setOpen((o) => [...o, created.id]);
+    strobiSay(`Duplicated as ${copyName}`, "tip");
+  };
+
   const copyOutput = async () => {
     const text = lines.map((l) => l.text).join("\n");
     if (!text) return;
@@ -229,32 +263,84 @@ export function CodeWorkspace({ project }: { project: Project }) {
               </button>
             </form>
           )}
-          {files.map((f) => (
-            <div key={f.id} className={`flex items-center rounded-full ${f.id === active ? "bg-lime text-ink" : "hover:bg-soft"}`}>
-              <button
-                type="button"
-                className="min-h-9 flex-1 truncate px-3 text-left font-mono text-xs font-bold"
-                onClick={() => {
-                  setActive(f.id);
-                  setOpen((o) => (o.includes(f.id) ? o : [...o, f.id]));
+          {files.map((f) =>
+            renamingId === f.id ? (
+              <form
+                key={f.id}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void commitRename(f.id);
                 }}
+                className="flex items-center gap-1"
               >
-                {f.name}
-              </button>
-              <button
-                type="button"
-                aria-label={`Delete ${f.name}`}
-                className="px-2 text-muted hover:text-danger transition-colors"
-                onClick={() => {
-                  void codeFilesRepo.remove(f.id);
-                  setOpen((o) => o.filter((x) => x !== f.id));
-                  if (active === f.id) setActive(null);
-                }}
-              >
-                <Trash size={14} />
-              </button>
-            </div>
-          ))}
+                <input
+                  autoFocus
+                  aria-label="Rename file"
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onBlur={() => void commitRename(f.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") setRenamingId(null);
+                  }}
+                  className="min-w-0 flex-1 rounded-full border border-border-strong bg-surface px-3 py-1 font-mono text-xs text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
+                />
+              </form>
+            ) : (
+              <div key={f.id} className={`group flex items-center rounded-full ${f.id === active ? "bg-lime text-ink" : "hover:bg-soft"}`}>
+                <button
+                  type="button"
+                  title="Double-click to rename"
+                  className="min-h-9 flex-1 truncate px-3 text-left font-mono text-xs font-bold"
+                  onClick={() => {
+                    setActive(f.id);
+                    setOpen((o) => (o.includes(f.id) ? o : [...o, f.id]));
+                  }}
+                  onDoubleClick={() => {
+                    setRenamingId(f.id);
+                    setRenameDraft(f.name);
+                  }}
+                >
+                  {f.name}
+                </button>
+                <div className={`flex items-center pr-1.5 ${f.id === active ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"} transition-opacity`}>
+                  <button
+                    type="button"
+                    aria-label={`Rename ${f.name}`}
+                    title="Rename"
+                    className="p-1 text-current/70 hover:text-current transition-colors"
+                    onClick={() => {
+                      setRenamingId(f.id);
+                      setRenameDraft(f.name);
+                    }}
+                  >
+                    <PencilSimple size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Duplicate ${f.name}`}
+                    title="Duplicate"
+                    className="p-1 text-current/70 hover:text-current transition-colors"
+                    onClick={() => void duplicateFile(f)}
+                  >
+                    <CopySimple size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${f.name}`}
+                    title="Delete"
+                    className="p-1 text-current/70 hover:text-danger transition-colors"
+                    onClick={() => {
+                      void deleteWithUndo(codeFilesRepo, f.id, f.name);
+                      setOpen((o) => o.filter((x) => x !== f.id));
+                      if (active === f.id) setActive(null);
+                    }}
+                  >
+                    <Trash size={13} />
+                  </button>
+                </div>
+              </div>
+            )
+          )}
         </div>
         <div className="shrink-0 pt-1">
           <Select
@@ -279,6 +365,9 @@ export function CodeWorkspace({ project }: { project: Project }) {
           if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
             e.preventDefault();
             if (cur && !running && kernel.status !== "busy") void run();
+          } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+            e.preventDefault();
+            void saveNow();
           }
         }}
       >
@@ -310,6 +399,28 @@ export function CodeWorkspace({ project }: { project: Project }) {
               <span className="hidden sm:inline-flex rounded-full border border-white/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-paper/70">
                 {lang}
               </span>
+            )}
+            {cur && (
+              <>
+                <button
+                  type="button"
+                  title="Save file (Ctrl+S)"
+                  aria-label="Save file"
+                  onClick={() => void saveNow()}
+                  className="grid size-8 place-items-center rounded-full border border-white/20 text-paper/80 hover:bg-white/10 hover:text-paper transition"
+                >
+                  {savedNotice ? <Check size={14} weight="bold" className="text-lime" /> : <FloppyDisk size={14} />}
+                </button>
+                <button
+                  type="button"
+                  title="Download file"
+                  aria-label="Download file"
+                  onClick={() => downloadBlob(cur.name, value)}
+                  className="grid size-8 place-items-center rounded-full border border-white/20 text-paper/80 hover:bg-white/10 hover:text-paper transition"
+                >
+                  <DownloadSimple size={14} />
+                </button>
+              </>
             )}
             {lang === "python" && (kernel.status === "ready" || kernel.status === "busy" || kernel.status === "error") && (
               <button
@@ -357,7 +468,9 @@ export function CodeWorkspace({ project }: { project: Project }) {
               <p className="text-[var(--danger)]">{kernel.message}</p>
             )}
           </div>
-          <span className="text-paper/50 font-mono hidden sm:inline">Ctrl+Enter to run</span>
+          <span className="text-paper/50 font-mono hidden sm:inline">
+            {savedNotice ? "Saved ✓" : "Ctrl+S save · Ctrl+Enter run"}
+          </span>
         </div>
       </div>
     </BentoCard>

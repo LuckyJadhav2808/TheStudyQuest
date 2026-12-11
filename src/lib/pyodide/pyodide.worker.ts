@@ -42,17 +42,27 @@ async function loadPyodideRuntime(): Promise<PyodideLike> {
     importScripts?: (...urls: string[]) => void;
     loadPyodide?: (o: { indexURL: string }) => Promise<PyodideLike>;
   };
+  let importScriptsErr = "";
   if (typeof g.loadPyodide !== "function" && typeof g.importScripts === "function") {
-    g.importScripts(CDN + "pyodide.js");
+    try {
+      g.importScripts(CDN + "pyodide.js");
+    } catch (e) {
+      importScriptsErr = e instanceof Error ? e.message || e.name : String(e);
+    }
   }
   if (typeof g.loadPyodide === "function") {
     return g.loadPyodide({ indexURL: CDN });
   }
   const url = CDN + "pyodide.mjs";
-  const mod = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url)) as {
-    loadPyodide: (o: { indexURL: string }) => Promise<PyodideLike>;
-  };
-  return mod.loadPyodide({ indexURL: CDN });
+  try {
+    const mod = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url)) as {
+      loadPyodide: (o: { indexURL: string }) => Promise<PyodideLike>;
+    };
+    return await mod.loadPyodide({ indexURL: CDN });
+  } catch (e) {
+    const esmErr = e instanceof Error ? e.message || e.name : String(e);
+    throw new Error(`Failed to load Pyodide (${esmErr}${importScriptsErr ? `; classic: ${importScriptsErr}` : ""})`);
+  }
 }
 
 async function initRuntime(): Promise<void> {
@@ -71,7 +81,11 @@ async function runCode(code: string, stdin?: string): Promise<PyResult> {
   let stderr = "";
   py.setStdout({ batched: (s) => { stdout += s + "\n"; } });
   py.setStderr({ batched: (s) => { stderr += s + "\n"; } });
-  py.setStdin?.({ stdin: createStdinReader(stdin) });
+  try {
+    py.setStdin?.({ stdin: createStdinReader(stdin) });
+  } catch {
+    /* ignore if setStdin is unsupported */
+  }
   const res: PyResult = { stdout: "", stderr: "", images: [] };
   try {
     await py.loadPackagesFromImports(code);
@@ -116,10 +130,16 @@ self.onmessage = async (ev: MessageEvent<WorkerReq>) => {
       self.postMessage({ id: msg.id, ok: true, result: null });
     }
   } catch (err) {
+    const detail =
+      err instanceof Error
+        ? err.message || err.name
+        : typeof err === "string" && err
+          ? err
+          : "Unknown Python worker error";
     self.postMessage({
       id: msg.id,
       ok: false,
-      error: err instanceof Error ? err.message : String(err),
+      error: `[${msg.type}] ${detail}`,
     });
   }
 };

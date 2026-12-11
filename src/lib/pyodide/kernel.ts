@@ -49,7 +49,7 @@ function ensureWorker(): Worker {
     }
   };
   w.onerror = (ev) => {
-    const msg = ev.message || "Failed to load Python worker";
+    const msg = ev.message || (ev.filename ? `Worker error in ${ev.filename}:${ev.lineno}` : "Failed to load Python worker");
     useKernel.setState({ status: "error", message: msg });
     resetWorkerState(msg);
   };
