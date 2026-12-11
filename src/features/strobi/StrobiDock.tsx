@@ -1,48 +1,20 @@
 "use client";
-import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { ErrorBoundary } from "react-error-boundary";
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Brain, Command, ListChecks, Timer } from "@phosphor-icons/react";
 import { StrobiFace } from "./StrobiFace";
 import { useStrobi } from "./store";
 import { useUI } from "@/components/shell/ui-store";
-import { useIsMobile } from "@/components/ui/useMedia";
 import { useMotionConfig } from "@/lib/motion";
 
-const Scene = dynamic(() => import("./StrobiScene"), { ssr: false, loading: () => null });
-
-function hasWebGL(): boolean {
-  try {
-    const c = document.createElement("canvas");
-    return Boolean(c.getContext("webgl2") ?? c.getContext("webgl"));
-  } catch {
-    return false;
-  }
-}
 function Fallback() {
   const mood = useStrobi((s) => s.mood);
   return <StrobiFace mood={mood} size={96} className="size-full" />;
 }
 
 export function StrobiRailButton() {
-  const mobile = useIsMobile();
-  const [gl, setGl] = useState<boolean>(false);
   const { menuOpen, setMenu, poke, setMood, mood } = useStrobi();
-  useEffect(() => {
-    if (mobile) return;
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (win.requestIdleCallback) {
-      const id = win.requestIdleCallback(() => setGl(hasWebGL()), { timeout: 1200 });
-      return () => win.cancelIdleCallback?.(id);
-    }
-    const timer = window.setTimeout(() => setGl(hasWebGL()), 900);
-    return () => window.clearTimeout(timer);
-  }, [mobile]);
 
   return (
     <button
@@ -57,17 +29,8 @@ export function StrobiRailButton() {
       style={{ width: "clamp(38px, 5.5vh, 48px)", height: "clamp(38px, 5.5vh, 48px)" }}
       className={`group relative grid place-items-center rounded-full bg-soft/15 text-paper transition hover:scale-105 hover:bg-soft/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime shrink-0 ${mood === "cheer" || mood === "celebrate" ? "animate-bounce" : ""}`}
     >
-      {/* Breathing outer glow & shadow */}
-      <span
-        aria-hidden
-        className="pointer-events-none absolute -inset-1 rounded-full bg-strobi/25 blur-sm animate-pulse"
-      />
       <div className="relative z-10 size-9 overflow-hidden rounded-full pointer-events-none">
-        {!mobile && gl ? (
-          <ErrorBoundary fallback={<Fallback />}><Scene /></ErrorBoundary>
-        ) : (
-          <Fallback />
-        )}
+        <Fallback />
       </div>
       {mood === "sleepy" && (
         <span aria-hidden className="pointer-events-none absolute -right-1 -top-1 text-[10px] font-black text-lime animate-bounce">

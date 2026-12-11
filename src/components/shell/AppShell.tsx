@@ -55,7 +55,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {!isLogin && <Header />}
         <div className="flex min-h-0 min-w-0 flex-1">
           <main id="main" className={isLogin ? "min-h-0 flex-1 overflow-hidden" : "min-h-0 flex-1 overflow-hidden pb-[88px] sm:pb-0"}>
-            <div key={path} className="pop-in h-full">{children}</div>
+            <div className="h-full">{children}</div>
           </main>
           {!isLogin && dockNoteId !== null && <StudyDeskDock />}
         </div>

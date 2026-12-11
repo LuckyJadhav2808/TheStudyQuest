@@ -1,4 +1,6 @@
 "use client";
+import "katex/dist/katex.min.css";
+import dynamic from "next/dynamic";
 import { Markdown } from "@tiptap/markdown";
 import { Highlight } from "@tiptap/extension-highlight";
 import { Image as TiptapImage } from "@tiptap/extension-image";
@@ -12,14 +14,23 @@ import { TaskList } from "@tiptap/extension-task-list";
 import { Table, TableCell, TableHeader, TableRow } from "@tiptap/extension-table";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { common, createLowlight } from "lowlight";
-import imageCompression from "browser-image-compression";
+import { createLowlight } from "lowlight";
+import javascript from "highlight.js/lib/languages/javascript";
+import typescript from "highlight.js/lib/languages/typescript";
+import python from "highlight.js/lib/languages/python";
+import bash from "highlight.js/lib/languages/bash";
+import json from "highlight.js/lib/languages/json";
+import css from "highlight.js/lib/languages/css";
+import xml from "highlight.js/lib/languages/xml";
+import sql from "highlight.js/lib/languages/sql";
+import cpp from "highlight.js/lib/languages/cpp";
+import java from "highlight.js/lib/languages/java";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "use-debounce";
 import { format } from "date-fns";
 import { ArrowsInSimple, ArrowsOutSimple, ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, ClockCounterClockwise, Code, FileText, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, PencilSimple, Quotes, ScribbleLoop, Table as TableIcon, TextB, TextItalic, TextHTwo, TextUnderline, Graph, Sparkle, Plus, Clock, Tag, Trash, TreeStructure, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
 
-const lowlight = createLowlight(common);
+const lowlight = createLowlight({ javascript, typescript, python, bash, json, css, xml, sql, cpp, java });
 import { Segmented } from "@/components/ui/misc";
 import { Modal } from "@/components/ui/modal";
 import { emit } from "@/core/events";
@@ -35,11 +46,12 @@ import { useDictation } from "@/lib/useDictation";
 import { strobiSay, strobiToast } from "@/features/strobi/toast";
 import { StrobiFace, type StrobiPose } from "@/features/strobi/StrobiFace";
 import { MATH_PALETTE } from "./autocompleteDataset";
-import { AI_ACTIONS, copyCleanHtml, EXPORT_THEMES, exportNote, htmlToStudyMarkdown, isUntitledTitle, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
-import { MermaidModal } from "./MermaidModal";
-import { MarkmapModal } from "./MarkmapModal";
-import { MathModal } from "./MathModal";
-import { FunctionPlotModal } from "./FunctionPlotModal";
+import { AI_ACTIONS, exportNote, htmlToStudyMarkdown, isUntitledTitle, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
+const NoteExportModal = dynamic(() => import("./NoteExportModal").then((m) => m.NoteExportModal), { ssr: false });
+const MermaidModal = dynamic(() => import("./MermaidModal").then((m) => m.MermaidModal), { ssr: false });
+const MarkmapModal = dynamic(() => import("./MarkmapModal").then((m) => m.MarkmapModal), { ssr: false });
+const MathModal = dynamic(() => import("./MathModal").then((m) => m.MathModal), { ssr: false });
+const FunctionPlotModal = dynamic(() => import("./FunctionPlotModal").then((m) => m.FunctionPlotModal), { ssr: false });
 import { createSlashCommandExtension } from "./SlashCommand";
 import { createWikiLinkExtension } from "./WikiLinkExtension";
 import { createGhostTextExtension, setGhostTextEnabled } from "./GhostTextExtension";
@@ -135,10 +147,6 @@ export function NoteEditor({
   const [mascotOpen, setMascotOpen] = useState(false);
   const [tableHover, setTableHover] = useState<{ r: number; c: number }>({ r: 3, c: 3 });
   const [exportOpen, setExportOpen] = useState(false);
-  const [exportFmt, setExportFmt] = useState<"html" | "print" | "docx" | "pptx" | "md" | "txt">("html");
-  const [exportTheme, setExportTheme] = useState<ExportTheme>(() =>
-    typeof document !== "undefined" && document.documentElement.dataset.theme === "obsidian" ? "obsidian" : "white"
-  );
   const [showMath, setShowMath] = useState(false);
   const [inTable, setInTable] = useState(false);
   const [toc, setToc] = useState<TableOfContentData>([]);
@@ -170,6 +178,7 @@ export function NoteEditor({
 
   const insertImageFile = async (file: File) => {
     try {
+      const { default: imageCompression } = await import("browser-image-compression");
       const compressed = await imageCompression(file, {
         maxSizeMB: 0.4,
         maxWidthOrHeight: 1400,
@@ -1750,19 +1759,21 @@ export function NoteEditor({
 
 
 
-      <MarkmapModal
-        open={markmapOpen}
-        onClose={() => setMarkmapOpen(false)}
-        title={note.title}
-        markdown={content}
-        onInsertBlock={(b) => {
-          if (mode === "source") insertSource(b);
-          else {
-            setBoth(content + b);
-            strobiToast("saved", { what: "mind map" });
-          }
-        }}
-      />
+      {markmapOpen && (
+        <MarkmapModal
+          open={markmapOpen}
+          onClose={() => setMarkmapOpen(false)}
+          title={note.title}
+          markdown={content}
+          onInsertBlock={(b) => {
+            if (mode === "source") insertSource(b);
+            else {
+              setBoth(content + b);
+              strobiToast("saved", { what: "mind map" });
+            }
+          }}
+        />
+      )}
 
       <Modal open={pendingPdf !== null} onClose={() => !pdfBusy && setPendingPdf(null)} title="Import PDF">
         <div className="space-y-3">
@@ -1889,136 +1900,68 @@ export function NoteEditor({
         )}
       </Modal>
 
-      <MermaidModal
-        open={mermaid}
-        onClose={() => setMermaid(false)}
-        onInsert={(b) => {
-          if (mode === "rich" && editor) {
-            editor.chain().focus().insertContent(b, { contentType: "markdown" }).run();
-          } else {
-            insertSource(b);
-          }
-          strobiToast("saved", { what: "diagram" });
-        }}
-        onInsertImage={(dataUrl, alt) => {
-          if (mode === "rich" && editor) {
-            editor.chain().focus().setImage({ src: dataUrl, alt }).run();
-          } else {
-            insertSource(`\n![${alt}](${dataUrl})\n`);
-          }
-          strobiToast("saved", { what: "diagram" });
-        }}
-      />
+      {mermaid && (
+        <MermaidModal
+          open={mermaid}
+          onClose={() => setMermaid(false)}
+          onInsert={(b) => {
+            if (mode === "rich" && editor) {
+              editor.chain().focus().insertContent(b, { contentType: "markdown" }).run();
+            } else {
+              insertSource(b);
+            }
+            strobiToast("saved", { what: "diagram" });
+          }}
+          onInsertImage={(dataUrl, alt) => {
+            if (mode === "rich" && editor) {
+              editor.chain().focus().setImage({ src: dataUrl, alt }).run();
+            } else {
+              insertSource(`\n![${alt}](${dataUrl})\n`);
+            }
+            strobiToast("saved", { what: "diagram" });
+          }}
+        />
+      )}
 
-      <MathModal
-        open={mathOpen}
-        onClose={() => setMathOpen(false)}
-        onInsert={(wrapped) => {
-          if (mode === "rich" && editor) {
-            editor.chain().focus().insertContent(wrapped, { contentType: "markdown" }).run();
-          } else {
-            insertSource(wrapped);
-          }
-          strobiToast("saved", { what: "equation" });
-        }}
-      />
+      {mathOpen && (
+        <MathModal
+          open={mathOpen}
+          onClose={() => setMathOpen(false)}
+          onInsert={(wrapped) => {
+            if (mode === "rich" && editor) {
+              editor.chain().focus().insertContent(wrapped, { contentType: "markdown" }).run();
+            } else {
+              insertSource(wrapped);
+            }
+            strobiToast("saved", { what: "equation" });
+          }}
+        />
+      )}
 
-      <FunctionPlotModal
-        open={plotOpen}
-        onClose={() => setPlotOpen(false)}
-        onInsertSvg={(dataUrl, alt) => {
-          if (mode === "rich" && editor) {
-            editor.chain().focus().setImage({ src: dataUrl, alt }).run();
-          } else {
-            insertSource(`\n![${alt}](${dataUrl})\n`);
-          }
-          strobiToast("saved", { what: "graph" });
-        }}
-      />
+      {plotOpen && (
+        <FunctionPlotModal
+          open={plotOpen}
+          onClose={() => setPlotOpen(false)}
+          onInsertSvg={(dataUrl, alt) => {
+            if (mode === "rich" && editor) {
+              editor.chain().focus().setImage({ src: dataUrl, alt }).run();
+            } else {
+              insertSource(`\n![${alt}](${dataUrl})\n`);
+            }
+            strobiToast("saved", { what: "graph" });
+          }}
+        />
+      )}
 
-      <Modal open={exportOpen} onClose={() => setExportOpen(false)} title="Export note">
-        <div className="flex flex-col gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-muted mb-2">Format</p>
-            <div className="grid grid-cols-2 gap-2">
-              {(
-                [
-                  { id: "html", label: "HTML (.html)" },
-                  { id: "print", label: "Print / PDF" },
-                  { id: "docx", label: "Word (.docx)" },
-                  { id: "pptx", label: "PowerPoint (.pptx)" },
-                  { id: "md", label: "Markdown (.md)" },
-                  { id: "txt", label: "Plain Text (.txt)" },
-                ] as const
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setExportFmt(f.id)}
-                  className={`min-h-10 rounded-full border-[1.5px] px-3 text-xs font-bold transition cursor-pointer ${
-                    exportFmt === f.id
-                      ? "border-border-strong bg-primary text-on-primary shadow-xs"
-                      : "border-line bg-surface text-fg hover:border-border-strong"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {(exportFmt === "html" || exportFmt === "print") && (
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wide text-muted mb-2">Export theme</p>
-              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Export theme">
-                {EXPORT_THEMES.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={exportTheme === t.id}
-                    onClick={() => setExportTheme(t.id)}
-                    className={`flex min-h-11 items-center gap-2.5 rounded-full border-[1.5px] px-3 text-xs font-bold transition cursor-pointer ${
-                      exportTheme === t.id
-                        ? "border-border-strong bg-primary text-on-primary shadow-xs"
-                        : "border-line bg-surface text-fg hover:border-border-strong"
-                    }`}
-                  >
-                    <span
-                      className="grid size-5 shrink-0 place-items-center rounded-full border border-border-strong/50 text-[9px] font-black"
-                      style={{ background: t.bg, color: t.fg }}
-                    >
-                      A
-                    </span>
-                    <span className="truncate">{t.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              className="btn btn-lime w-full"
-              onClick={() => void handleExport(exportFmt, exportTheme)}
-            >
-              {exportFmt === "print" ? "Print / Save PDF" : `Download .${exportFmt}`}
-            </button>
-            <button
-              type="button"
-              className="btn w-full text-xs"
-              onClick={async () => {
-                await copyCleanHtml({ ...note, content });
-                setExportOpen(false);
-                strobiSay("Copied clean HTML for Docs / Notion", "tip");
-              }}
-            >
-              Copy as Clean HTML
-            </button>
-          </div>
-        </div>
-      </Modal>
+      {exportOpen && (
+        <NoteExportModal
+          open={exportOpen}
+          onClose={() => setExportOpen(false)}
+          note={note}
+          content={content}
+          onExport={handleExport}
+        />
+      )}
     </div>
   );
 }

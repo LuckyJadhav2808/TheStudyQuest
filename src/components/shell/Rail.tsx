@@ -7,16 +7,16 @@ import { GROUPS, groupForPath } from "./nav";
 import { useUI } from "./ui-store";
 import { cn } from "@/lib/utils";
 import { StrobiRailButton } from "@/features/strobi/StrobiDock";
-import { tasksRepo } from "@/core/repos";
-import { useRows } from "@/features/shared/hooks";
+import { db } from "@/core/db";
+import { useLiveQuery } from "dexie-react-hooks";
 import { useMotionConfig } from "@/lib/motion";
 
 export function Rail() {
   const path = usePathname();
   const active = groupForPath(path);
   const { launcher, set: setUI } = useUI();
-  const tasks = useRows(tasksRepo) ?? [];
-  const hasDueTasks = tasks.some((t) => t.status !== "done");
+  const dueTaskCount = useLiveQuery(() => db.tasks.where("status").notEqual("done").count(), [], 0);
+  const hasDueTasks = dueTaskCount > 0;
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const { snappy } = useMotionConfig();
 

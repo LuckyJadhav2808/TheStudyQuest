@@ -1,4 +1,5 @@
 "use client";
+import "katex/dist/katex.min.css";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { mountMarkmap, normalizeDiagramLang, renderCachedDiagramSvg } from "./diagramCache";

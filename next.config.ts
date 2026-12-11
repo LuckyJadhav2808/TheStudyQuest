@@ -19,6 +19,7 @@ const nextConfig: NextConfig = {
   turbopack: {},
   experimental: {
     agentUpgrade: "security",
+    optimizePackageImports: ["@phosphor-icons/react", "date-fns", "@tiptap/react", "@tiptap/starter-kit"],
   },
   async headers() {
     return [

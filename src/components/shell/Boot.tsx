@@ -58,28 +58,37 @@ export function Boot() {
   useEffect(() => {
     void ensureProfile();
     startEngine();
-    initWebVitals();
-    try {
-      if (typeof window !== "undefined" && "serviceWorker" in navigator) {
-        if (process.env.NODE_ENV === "production") {
-          void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
-        } else {
-          const hadController = Boolean(navigator.serviceWorker.controller);
-          void navigator.serviceWorker.getRegistrations().then(async (regs) => {
-            if (regs.length > 0) {
-              await Promise.all(regs.map((r) => r.unregister()));
-              if ("caches" in window) {
-                const keys = await caches.keys();
-                await Promise.all(keys.filter((k) => k.startsWith("studyquest-")).map((k) => caches.delete(k)));
+    const runIdleBoot = () => {
+      initWebVitals();
+      try {
+        if (typeof window !== "undefined" && "serviceWorker" in navigator) {
+          if (process.env.NODE_ENV === "production") {
+            void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+          } else {
+            const hadController = Boolean(navigator.serviceWorker.controller);
+            void navigator.serviceWorker.getRegistrations().then(async (regs) => {
+              if (regs.length > 0) {
+                await Promise.all(regs.map((r) => r.unregister()));
+                if ("caches" in window) {
+                  const keys = await caches.keys();
+                  await Promise.all(keys.filter((k) => k.startsWith("studyquest-")).map((k) => caches.delete(k)));
+                }
+                if (hadController) window.location.reload();
               }
-              if (hadController) window.location.reload();
-            }
-          });
+            });
+          }
         }
+      } catch {
+        /* optional */
       }
-    } catch {
-      /* optional */
-    }
+    };
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const idleId = win.requestIdleCallback
+      ? win.requestIdleCallback(runIdleBoot, { timeout: 2000 })
+      : window.setTimeout(runIdleBoot, 800);
     set({ online: navigator.onLine });
     hydrateSyncQueue();
     const off = () => {
@@ -121,6 +130,8 @@ export function Boot() {
       if (window.innerWidth >= 1024 && window.location.pathname !== "/login") startDesktopTour(false);
     }, 1400);
     return () => {
+      if (win.cancelIdleCallback) win.cancelIdleCallback(idleId);
+      else window.clearTimeout(idleId);
       window.removeEventListener("offline", off);
       window.removeEventListener("online", on);
       document.removeEventListener("visibilitychange", onVis);

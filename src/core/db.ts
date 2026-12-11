@@ -1,7 +1,7 @@
 import Dexie, { type EntityTable } from "dexie";
 import type * as T from "./types";
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export class StudyQuestDB extends Dexie {
   notes!: EntityTable<T.Note, "id">;
@@ -72,6 +72,14 @@ export class StudyQuestDB extends Dexie {
     });
     this.version(4).stores({
       noteSnapshots: "id, noteId, createdAt, [noteId+createdAt]",
+    });
+    this.version(5).stores({
+      notes: "id, folderId, updatedAt, pinned, deletedAt, [folderId+updatedAt]",
+      tasks: "id, status, due, order, deletedAt, [status+order]",
+      studyLogs: "id, date, deletedAt",
+      testLogs: "id, date, deletedAt",
+      flashcards: "id, due, noteId, deletedAt, [noteId+due]",
+      noteSnapshots: "id, noteId, createdAt, deletedAt, [noteId+createdAt]",
     });
   }
 }

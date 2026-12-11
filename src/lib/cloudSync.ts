@@ -283,31 +283,43 @@ export async function syncWithCloud(): Promise<{ pushed: number; pulled: number;
       pushed += pushJson.count ?? 0;
     }
 
-    const pullRes = await fetch(`/api/sync?since=${since}`, { cache: "no-store" });
-    if (!pullRes.ok) throw new Error("Cloud pull failed");
-    const pullJson = (await pullRes.json()) as {
-      needsSchema?: boolean;
-      syncedAt?: number;
-      rows: Array<{ table_name: string; row_id: string; updated_at: number; payload: Record<string, unknown> }>;
-    };
-    if (pullJson.needsSchema) return { pushed, pulled: 0, needsSchema: true };
-
     let pulled = 0;
-    if (pullJson.rows.length > 0) {
-      await db.transaction("rw", db.tables, async () => {
-        for (const r of pullJson.rows) {
-          if (!TABLE_NAMES.includes(r.table_name as (typeof TABLE_NAMES)[number])) continue;
-          const tbl = db.table(r.table_name);
-          const existing = (await tbl.get(r.row_id)) as { updatedAt?: number } | undefined;
-          if (!existing || (existing.updatedAt ?? 0) < r.updated_at) {
-            await tbl.put(r.payload);
-            pulled += 1;
-          }
-        }
-      });
-    }
+    let offset = 0;
+    let syncedAt = Date.now();
+    let hasMore = true;
 
-    const syncedAt = pullJson.syncedAt ?? Date.now();
+    while (hasMore) {
+      const pullRes = await fetch(`/api/sync?since=${since}&limit=${BATCH_SIZE}&offset=${offset}`, { cache: "no-store" });
+      if (!pullRes.ok) throw new Error("Cloud pull failed");
+      const pullJson = (await pullRes.json()) as {
+        needsSchema?: boolean;
+        syncedAt?: number;
+        hasMore?: boolean;
+        nextOffset?: number | null;
+        rows: Array<{ table_name: string; row_id: string; updated_at: number; payload: Record<string, unknown> }>;
+      };
+      if (pullJson.needsSchema) return { pushed, pulled, needsSchema: true };
+      if (typeof pullJson.syncedAt === "number") syncedAt = pullJson.syncedAt;
+
+      if (pullJson.rows.length > 0) {
+        await db.transaction("rw", db.tables, async () => {
+          for (const r of pullJson.rows) {
+            if (!TABLE_NAMES.includes(r.table_name as (typeof TABLE_NAMES)[number])) continue;
+            const tbl = db.table(r.table_name);
+            const existing = (await tbl.get(r.row_id)) as { updatedAt?: number } | undefined;
+            if (!existing || (existing.updatedAt ?? 0) < r.updated_at) {
+              await tbl.put(r.payload);
+              pulled += 1;
+            }
+          }
+        });
+      }
+
+      hasMore = Boolean(pullJson.hasMore && pullJson.nextOffset !== null && pullJson.nextOffset !== undefined);
+      if (hasMore && typeof pullJson.nextOffset === "number") {
+        offset = pullJson.nextOffset;
+      }
+    }
     localStorage.setItem(LAST_SYNC_KEY, String(syncedAt));
     localStorage.setItem(PENDING_SYNC_KEY, "0");
     useSyncQueue.setState({ pending: 0 });

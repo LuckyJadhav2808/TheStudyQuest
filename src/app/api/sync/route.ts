@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { TABLE_NAMES } from "@/core/db";
+import { buildSyncPageMeta, parseSyncPageParams } from "@/lib/syncPagination";
 import { getSessionUser, getSupabaseAdmin } from "@/lib/supabaseServer";
 
 const VALID_TABLES = new Set<string>(TABLE_NAMES);
@@ -42,21 +43,26 @@ export async function GET(req: Request) {
   }
 
   const since = Number(searchParams.get("since") ?? 0) || 0;
+  const { limit, offset } = parseSyncPageParams(searchParams.get("limit"), searchParams.get("offset"));
 
   const { data, error } = await sb
     .from("sq_sync")
     .select("table_name, row_id, updated_at, deleted_at, payload")
     .eq("user_id", user.id)
     .gt("updated_at", since)
-    .order("updated_at", { ascending: true });
+    .order("updated_at", { ascending: true })
+    .order("row_id", { ascending: true })
+    .range(offset, offset + limit - 1);
 
   if (error) {
     if (error.code === "42P01" || error.message.includes("sq_sync")) {
-      return NextResponse.json({ needsSchema: true, rows: [] }, { status: 200 });
+      return NextResponse.json({ needsSchema: true, rows: [], hasMore: false, nextOffset: null }, { status: 200 });
     }
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
-  return NextResponse.json({ rows: data ?? [], syncedAt: Date.now() });
+  const rows = data ?? [];
+  const { hasMore, nextOffset } = buildSyncPageMeta(rows.length, limit, offset);
+  return NextResponse.json({ rows, syncedAt: Date.now(), hasMore, nextOffset });
 }
 
 export async function POST(req: Request) {
