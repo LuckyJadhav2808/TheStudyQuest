@@ -112,7 +112,7 @@ Return ONLY valid JSON:
   ]
 }`;
 
-  let data: {
+  type ProbePayload = {
     probes?: Array<{
       conceptId: string;
       conceptLabel: string;
@@ -120,9 +120,10 @@ Return ONLY valid JSON:
       options: string[];
       correctIndex: number;
     }>;
-  } | null = null;
+  };
+  let data: ProbePayload | null = null;
   try {
-    const res = await routeJson<typeof data>({
+    const res = await routeJson<ProbePayload>({
       tier: "fast",
       system: "You are a Socratic diagnostic tutor. Output strict JSON only.",
       prompt,
@@ -175,9 +176,10 @@ Student's "Why" reasoning: "${reasoning}"
 Evaluate the student's mental model from 0-100. Return ONLY valid JSON:
 { "score": 0-100, "feedback": "1-2 concise sentences", "misconception": "short misconception or empty string" }`;
 
-  let data: { score?: number; feedback?: string; misconception?: string } | null = null;
+  type ProbeGradePayload = { score?: number; feedback?: string; misconception?: string };
+  let data: ProbeGradePayload | null = null;
   try {
-    const res = await routeJson<typeof data>({
+    const res = await routeJson<ProbeGradePayload>({
       tier: "fast",
       system: "Grade both answer and reasoning strictly. Output JSON only.",
       prompt,
@@ -274,9 +276,10 @@ Return ONLY valid JSON:
   "expectedMechanism": "concise underlying mechanism for grading"
 }`;
 
-  let data: { prompt?: string; codeSnippet?: string; expectedMechanism?: string } | null = null;
+  type PredictPayload = { prompt?: string; codeSnippet?: string; expectedMechanism?: string };
+  let data: PredictPayload | null = null;
   try {
-    const res = await routeJson<typeof data>({
+    const res = await routeJson<PredictPayload>({
       tier: "strong",
       system: "You are LearnHarness active Socratic tutor. Output JSON only.",
       prompt,
@@ -321,13 +324,14 @@ Return ONLY valid JSON:
   "checkQuestion": "1 short micro-check question"
 }`;
 
-  let data: {
+  type PredictEvalPayload = {
     explanation?: string;
     lineMapping?: Array<{ line: string; meaning: string }>;
     checkQuestion?: string;
-  } | null = null;
+  };
+  let data: PredictEvalPayload | null = null;
   try {
-    const res = await routeJson<typeof data>({
+    const res = await routeJson<PredictEvalPayload>({
       tier: "strong",
       system: "You are a concise, encouraging Socratic tutor. Output JSON only.",
       prompt,
