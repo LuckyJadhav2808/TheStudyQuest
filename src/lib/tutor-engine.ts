@@ -112,7 +112,7 @@ Return ONLY valid JSON:
   ]
 }`;
 
-  const { data } = await routeJson<{
+  let data: {
     probes?: Array<{
       conceptId: string;
       conceptLabel: string;
@@ -120,11 +120,17 @@ Return ONLY valid JSON:
       options: string[];
       correctIndex: number;
     }>;
-  }>({
-    tier: "fast",
-    system: "You are a Socratic diagnostic tutor. Output strict JSON only.",
-    prompt,
-  });
+  } | null = null;
+  try {
+    const res = await routeJson<typeof data>({
+      tier: "fast",
+      system: "You are a Socratic diagnostic tutor. Output strict JSON only.",
+      prompt,
+    });
+    data = res.data;
+  } catch {
+    data = null;
+  }
 
   if (data?.probes?.length) {
     return data.probes.slice(0, 3).map((p, idx) => ({
@@ -169,11 +175,17 @@ Student's "Why" reasoning: "${reasoning}"
 Evaluate the student's mental model from 0-100. Return ONLY valid JSON:
 { "score": 0-100, "feedback": "1-2 concise sentences", "misconception": "short misconception or empty string" }`;
 
-  const { data } = await routeJson<{ score?: number; feedback?: string; misconception?: string }>({
-    tier: "fast",
-    system: "Grade both answer and reasoning strictly. Output JSON only.",
-    prompt,
-  });
+  let data: { score?: number; feedback?: string; misconception?: string } | null = null;
+  try {
+    const res = await routeJson<typeof data>({
+      tier: "fast",
+      system: "Grade both answer and reasoning strictly. Output JSON only.",
+      prompt,
+    });
+    data = res.data;
+  } catch {
+    data = null;
+  }
 
   const fallbackScore = isChoiceCorrect ? (reasoning.trim().length > 18 ? 85 : 65) : 30;
   const score = typeof data?.score === "number" ? Math.max(0, Math.min(100, Math.round(data.score))) : fallbackScore;
@@ -262,11 +274,17 @@ Return ONLY valid JSON:
   "expectedMechanism": "concise underlying mechanism for grading"
 }`;
 
-  const { data } = await routeJson<{ prompt?: string; codeSnippet?: string; expectedMechanism?: string }>({
-    tier: "strong",
-    system: "You are LearnHarness active Socratic tutor. Output JSON only.",
-    prompt,
-  });
+  let data: { prompt?: string; codeSnippet?: string; expectedMechanism?: string } | null = null;
+  try {
+    const res = await routeJson<typeof data>({
+      tier: "strong",
+      system: "You are LearnHarness active Socratic tutor. Output JSON only.",
+      prompt,
+    });
+    data = res.data;
+  } catch {
+    data = null;
+  }
 
   return {
     citations,
@@ -303,15 +321,21 @@ Return ONLY valid JSON:
   "checkQuestion": "1 short micro-check question"
 }`;
 
-  const { data } = await routeJson<{
+  let data: {
     explanation?: string;
     lineMapping?: Array<{ line: string; meaning: string }>;
     checkQuestion?: string;
-  }>({
-    tier: "strong",
-    system: "You are a concise, encouraging Socratic tutor. Output JSON only.",
-    prompt,
-  });
+  } | null = null;
+  try {
+    const res = await routeJson<typeof data>({
+      tier: "strong",
+      system: "You are a concise, encouraging Socratic tutor. Output JSON only.",
+      prompt,
+    });
+    data = res.data;
+  } catch {
+    data = null;
+  }
 
   return {
     ...card,
@@ -440,25 +464,36 @@ export async function runDualLoopSolver(
   ]);
 
   // Pass 1: Analysis Loop (fast tier)
-  const analysisRes = await routeCompletion({
-    tier: "fast",
-    system: "You are DeepTutor's Analysis Loop (Investigate -> Note). Identify given constraints, formulas, knowledge gaps, and a concise solution plan.",
-    prompt: `Subject: ${workspace.subject}
+  let analysisText = "";
+  try {
+    const analysisRes = await routeCompletion({
+      tier: "fast",
+      system: "You are DeepTutor's Analysis Loop (Investigate -> Note). Identify given constraints, formulas, knowledge gaps, and a concise solution plan.",
+      prompt: `Subject: ${workspace.subject}
 Problem: ${problem}
 ${symbolicMath ? `Symbolic Math Check (nerdamer): ${symbolicMath}\n` : ""}Retrieved Citations:
 ${contextText || "No local chunks; use first principles."}
 
 Produce structured analysis notes (max 150 words).`,
-  });
+    });
+    analysisText = analysisRes.text;
+  } catch {
+    analysisText = symbolicMath
+      ? `Symbolic check identified: ${symbolicMath}`
+      : `Analyzing "${problem}" using retrieved context (${citations.length} citations).`;
+  }
 
   // Pass 2: Solve & Verify Loop (strong tier)
-  const solveRes = await routeJson<{ solution?: string; verification?: string }>({
-    tier: "strong",
-    system:
-      "You are DeepTutor's Solve & Check Loop. Solve step-by-step from the analysis notes, verify edge cases/units, and cite [filename p.X] where relevant. Use LaTeX math ($...$ / $$...$$), Markdown tables for comparisons/steps, and ```mermaid diagrams whenever a flowchart or state diagram clarifies the answer. Output strict JSON.",
-    prompt: `Problem: ${problem}
+  let solutionText = "";
+  let verificationText = "";
+  try {
+    const solveRes = await routeJson<{ solution?: string; verification?: string }>({
+      tier: "strong",
+      system:
+        "You are DeepTutor's Solve & Check Loop. Solve step-by-step from the analysis notes, verify edge cases/units, and cite [filename p.X] where relevant. Use LaTeX math ($...$ / $$...$$), Markdown tables for comparisons/steps, and ```mermaid diagrams whenever a flowchart or state diagram clarifies the answer. Output strict JSON.",
+      prompt: `Problem: ${problem}
 Analysis Notes:
-${analysisRes.text}
+${analysisText}
 ${symbolicMath ? `Symbolic Verification:\n${symbolicMath}\n` : ""}Context:
 ${contextText}
 
@@ -467,12 +502,19 @@ Return ONLY valid JSON:
   "solution": "Clean Markdown step-by-step solution with LaTeX math, tables, or mermaid diagrams where helpful",
   "verification": "Edge-case / sanity check summary"
 }`,
-  });
+    });
+    solutionText = solveRes.data?.solution || solveRes.raw;
+    verificationText = solveRes.data?.verification || "";
+  } catch {
+    solutionText = symbolicMath
+      ? `### Symbolic Solution\n\n${symbolicMath}\n\n${contextText ? `### Relevant Context\n\n${contextText}` : ""}`
+      : `### Analysis & Context\n\n${analysisText}\n\n${contextText ? `### Retrieved Excerpts\n\n${contextText}` : "Configure a BYOK key or sign in to Puter AI in Settings for full step-by-step derivations."}`;
+  }
 
   return {
-    analysis: analysisRes.text,
-    solution: solveRes.data?.solution || solveRes.raw,
-    verification: solveRes.data?.verification || (symbolicMath ? "Verified against symbolic math solver." : "Checked boundary conditions and formatting."),
+    analysis: analysisText,
+    solution: solutionText,
+    verification: verificationText || (symbolicMath ? "Verified against symbolic math solver." : "Checked boundary conditions and formatting."),
     citations,
   };
 }

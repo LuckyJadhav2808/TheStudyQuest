@@ -91,7 +91,32 @@ async function callProvider(
 ): Promise<string> {
   const provider: ByokProvider = slot.provider;
   if (provider === "studyquest") {
-    return askAI(prompt, system);
+    // Try server /api/ai/chat first if configured in env, otherwise fall back to askAI with a hard timeout race
+    try {
+      const apiRes = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: prompt }],
+          system,
+          provider: "google",
+          model: "gemini-2.5-flash",
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (apiRes.ok) {
+        return await apiRes.text();
+      }
+    } catch {
+      /* fall back to StudyQuest local/Puter AI */
+    }
+    const timeoutMs = 6000;
+    return Promise.race([
+      askAI(prompt, system, undefined, AbortSignal.timeout(timeoutMs)),
+      new Promise<string>((_, reject) =>
+        setTimeout(() => reject(new HttpStatusError(504, "StudyQuest local AI timed out")), timeoutMs)
+      ),
+    ]);
   }
 
   if (provider === "puter") {
