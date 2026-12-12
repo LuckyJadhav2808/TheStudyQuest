@@ -11,6 +11,7 @@ export const GROUPS: NavGroup[] = [
   { id: "focus", label: "Focus", icon: Timer, href: "/timer", items: [], color: "var(--domain-focus-fill)" },
   { id: "notes", label: "Notes", icon: NotePencil, href: "/notes", items: [], color: "var(--domain-notes-fill)" },
   { id: "learn", label: "Learn", icon: GraduationCap, color: "var(--domain-notes-fill)", items: [
+    { href: "/tutor", label: "Active Tutor", desc: "Probe-Plan-Teach-Practice & Mimic Exams", icon: Sparkle },
     { href: "/dsa", label: "DSA Sheets", desc: "Blind 75, NeetCode, Striver, Babbar", icon: TreeStructure, flag: "dsa" },
     { href: "/ml", label: "ML Path", desc: "Seven-tier curriculum with runnable code", icon: Brain, flag: "ml" },
     { href: "/notebook", label: "Notebook", desc: "Jupyter-style cells with Python", icon: Notebook, flag: "notebook" },

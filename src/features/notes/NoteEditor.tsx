@@ -1,10 +1,11 @@
 "use client";
 import "katex/dist/katex.min.css";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { Markdown } from "@tiptap/markdown";
 import { Highlight } from "@tiptap/extension-highlight";
 import { Image as TiptapImage } from "@tiptap/extension-image";
-import { Link } from "@tiptap/extension-link";
+import { Link as TiptapLink } from "@tiptap/extension-link";
 import { Mathematics } from "@tiptap/extension-mathematics";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { CharacterCount } from "@tiptap/extension-character-count";
@@ -283,7 +284,7 @@ export function NoteEditor({
     extensions: [
       StarterKit.configure({ codeBlock: false, link: false }),
       createRichCodeBlock(lowlight),
-      Link.configure({ openOnClick: false, autolink: true }),
+      TiptapLink.configure({ openOnClick: false, autolink: true }),
       Highlight,
       Mathematics.configure({ katexOptions: { throwOnError: false } }),
       TableOfContents.configure({ onUpdate: (data) => setToc(data) }),
@@ -1564,6 +1565,12 @@ export function NoteEditor({
             >
               Ghost {ghostAi ? "On" : "Off"}
             </button>
+            <Link
+              href={`/tutor?noteId=${encodeURIComponent(note.id)}`}
+              className="chip !min-h-7 !px-2.5 text-[11px] font-bold bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)] hover:border-border-strong inline-flex items-center gap-1"
+            >
+              <Sparkle size={13} weight="fill" /> Study in Tutor
+            </Link>
             {mode === "source" && (
               <button
                 type="button"
