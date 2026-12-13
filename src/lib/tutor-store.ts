@@ -72,6 +72,14 @@ export const tutorStore = {
     return tutorDb.chunks.where("workspaceId").equals(workspaceId).toArray();
   },
 
+  async deleteSourceFile(workspaceId: string, sourceFileName: string): Promise<void> {
+    await tutorDb.chunks
+      .where("workspaceId")
+      .equals(workspaceId)
+      .filter((c) => c.sourceFileName === sourceFileName)
+      .delete();
+  },
+
   async getGraph(workspaceId: string): Promise<{ nodes: ConceptNode[]; edges: ConceptEdge[] }> {
     const [nodes, edges] = await Promise.all([
       tutorDb.conceptNodes.where("workspaceId").equals(workspaceId).toArray(),

@@ -6,6 +6,7 @@ import { computeNextSm2, orderConceptsByPrereq } from "@/lib/tutor-math";
 import { tutorStore } from "@/lib/tutor-store";
 import { uid } from "@/lib/utils";
 import type {
+  Citation,
   ConceptEdge,
   ConceptNode,
   KnowledgeChunk,
@@ -17,6 +18,8 @@ import type {
   QuestionFormat,
   SolverTraceResult,
   StudyWorkspace,
+  TutorMessage,
+  TutorStage,
   VivaCard,
 } from "@/types/tutor";
 
@@ -133,13 +136,18 @@ Return ONLY valid JSON:
     data = null;
   }
 
+  const withIdk = (opts: string[]) => {
+    const base = opts.length >= 2 ? opts.slice(0, 4) : ["True", "False"];
+    return base.some((o) => /don'?t know|idk/i.test(o)) ? base : [...base, "I don't know — teach me this"];
+  };
+
   if (data?.probes?.length) {
     return data.probes.slice(0, 3).map((p, idx) => ({
       kind: "probe",
       conceptId: targets.find((t) => t.id === p.conceptId)?.id ?? targets[idx % targets.length]?.id ?? "general",
       conceptLabel: p.conceptLabel || targets[idx % targets.length]?.label || "Core Concept",
       question: p.question,
-      options: p.options?.length >= 2 ? p.options.slice(0, 4) : ["True", "False"],
+      options: withIdk(p.options ?? []),
       correctIndex: typeof p.correctIndex === "number" ? p.correctIndex : 0,
     }));
   }
@@ -149,17 +157,17 @@ Return ONLY valid JSON:
     conceptId: t.id,
     conceptLabel: t.label,
     question: `Which statement best describes the core mechanism of ${t.label}?`,
-    options: [
+    options: withIdk([
       t.summary || `${t.label} operates through structured state transitions.`,
       `${t.label} has no prerequisite dependencies.`,
       `${t.label} only applies to static constants.`,
       `None of the above.`,
-    ],
+    ]),
     correctIndex: 0,
   }));
 }
 
-/** Evaluates both the MCQ choice and mandatory "Why" reasoning, updating ConceptNode & QuestionBank. */
+/** Evaluates MCQ + "I don't know" probe choices, updating ConceptNode & QuestionBank. */
 export async function evaluateProbeResponse(
   workspaceId: string,
   card: ProbeCard,
@@ -167,36 +175,21 @@ export async function evaluateProbeResponse(
   reasoning: string,
   node?: ConceptNode
 ): Promise<ProbeCard> {
-  const isChoiceCorrect = selectedIndex === card.correctIndex;
-  const prompt = `Question: ${card.question}
-Correct option: ${card.options[card.correctIndex]}
-Student picked: ${card.options[selectedIndex]} (${isChoiceCorrect ? "correct choice" : "wrong choice"})
-Student's "Why" reasoning: "${reasoning}"
+  const pickedText = card.options[selectedIndex] ?? "";
+  const isIdk = /don'?t know|idk/i.test(pickedText);
+  const isChoiceCorrect = !isIdk && selectedIndex === card.correctIndex;
 
-Evaluate the student's mental model from 0-100. Return ONLY valid JSON:
-{ "score": 0-100, "feedback": "1-2 concise sentences", "misconception": "short misconception or empty string" }`;
-
-  type ProbeGradePayload = { score?: number; feedback?: string; misconception?: string };
-  let data: ProbeGradePayload | null = null;
-  try {
-    const res = await routeJson<ProbeGradePayload>({
-      tier: "fast",
-      system: "Grade both answer and reasoning strictly. Output JSON only.",
-      prompt,
-    });
-    data = res.data;
-  } catch {
-    data = null;
-  }
-
-  const fallbackScore = isChoiceCorrect ? (reasoning.trim().length > 18 ? 85 : 65) : 30;
-  const score = typeof data?.score === "number" ? Math.max(0, Math.min(100, Math.round(data.score))) : fallbackScore;
-  const feedback =
-    data?.feedback ||
-    (isChoiceCorrect
-      ? "Good choice. Make sure your reasoning explicitly connects the mechanism to why alternatives fail."
-      : `Not quite — the right answer is "${card.options[card.correctIndex]}".`);
-  const detectedMisconception = data?.misconception?.trim() || (!isChoiceCorrect ? `Confused ${card.conceptLabel}` : undefined);
+  const score = isIdk ? 15 : isChoiceCorrect ? 90 : 30;
+  const feedback = isIdk
+    ? `No problem — marked **${card.conceptLabel}** as new material. We'll cover this in Teach mode.`
+    : isChoiceCorrect
+      ? `Spot on! You've got the core idea of **${card.conceptLabel}**.`
+      : `Not quite — the right answer is **"${card.options[card.correctIndex]}"**. We'll reinforce this in Teach mode.`;
+  const detectedMisconception = isIdk
+    ? `Needs introduction to ${card.conceptLabel}`
+    : !isChoiceCorrect
+      ? `Confused ${card.conceptLabel}`
+      : undefined;
 
   if (node) {
     const misconceptions = detectedMisconception
@@ -221,8 +214,8 @@ Evaluate the student's mental model from 0-100. Return ONLY valid JSON:
       prompt: card.question,
       options: card.options,
       correctAnswer: card.options[card.correctIndex],
-      rubric: "Explain why the correct option holds and why distractors fail.",
-      userAttempts: [{ answer: card.options[selectedIndex], reasoning, score, feedback, timestamp: Date.now() }],
+      rubric: "Review the core mechanism.",
+      userAttempts: [{ answer: pickedText, reasoning, score, feedback, timestamp: Date.now() }],
       ...sm2,
     });
   }
@@ -600,5 +593,77 @@ Generate ${opts.count} practice questions. Return ONLY valid JSON:
         rubric: "Mentions core mechanism and a valid example.",
       },
     ],
+  };
+}
+
+const CODE_FILE_RE = /\.(txt|py|js|ts|tsx|jsx|java|cpp|c|cs|go|rs)$/i;
+
+/**
+ * Conversational Tutor turn grounded in uploaded theory PDFs + attached code files.
+ * Follows the user's explicit stage (PROBE -> TEACH -> PRACTICE -> TEST) and prompt instructions.
+ */
+export async function runTutorChatTurn(opts: {
+  workspace: StudyWorkspace;
+  stage: TutorStage;
+  userPrompt: string;
+  chunks: KnowledgeChunk[];
+  nodes: ConceptNode[];
+  lessonPlan: LessonPlanStep[];
+  history: TutorMessage[];
+}): Promise<{ reply: string; citations: Citation[] }> {
+  const { workspace, stage, userPrompt, chunks, nodes, lessonPlan, history } = opts;
+
+  const { chunks: retrieved, citations } = retrieveWorkspaceContext(userPrompt, chunks, 5);
+  const codeChunks = chunks.filter((c) => CODE_FILE_RE.test(c.sourceFileName)).slice(0, 3);
+  const combinedChunks = Array.from(new Map([...retrieved, ...codeChunks].map((c) => [c.id, c])).values());
+
+  const contextBlock = combinedChunks
+    .map((c) => `[${c.sourceFileName} p.${c.pageNumber} · ${c.sectionTitle}]\n${c.content.slice(0, 900)}`)
+    .join("\n\n");
+
+  const weakTopics = nodes
+    .filter((n) => n.status !== "mastered")
+    .sort((a, b) => a.masteryScore - b.masteryScore)
+    .map((n) => `${n.label} (${n.masteryScore}%${n.misconceptions.length ? `, gap: ${n.misconceptions[0]}` : ""})`);
+
+  const planTopics = lessonPlan.map((s, i) => `${i + 1}. ${s.title} [${s.status}]`).join(" | ");
+  const recentHistory = history
+    .slice(-6)
+    .map((m) => `${m.role === "user" ? "Student" : "Tutor"}: ${m.content.slice(0, 400)}`)
+    .join("\n");
+
+  const stageInstruction =
+    stage === "PROBE"
+      ? "You are in PROBE mode. Ask one concise conceptual MCQ question with 4 options (A-D) plus option E) 'I don't know — teach me this' based on the student's prompt or weak topics."
+      : stage === "PRACTICE"
+        ? "You are in PRACTICE mode. Give one focused practice question, code-trace, or problem from the uploaded material, or evaluate the student's submitted answer with clear step-by-step feedback."
+        : stage === "TEST"
+          ? "You are in TEST mode (exam proctor). Present one exam-level question without hints, or strictly grade the student's submitted answer out of 10 with rubric feedback."
+          : "You are in TEACH mode. Teach topics ONE BY ONE in logical order (prioritizing weak/IDK topics from Probe and the uploaded PDF/syllabus). Explain clearly with intuition, worked examples, KaTeX math ($...$), or Mermaid diagrams where helpful. If code files are attached, explain the code line-by-line clearly; if the student asks for a smaller/shorter approach, provide a concise refactored version and compare it. Stay in TEACH mode and end by asking if they have a question or want the next topic.";
+
+  const system = `You are StudyQuest's Active AI Tutor for ${workspace.subject} (${workspace.title}).
+${stageInstruction}
+Always do what the student asks directly and accurately using the uploaded documents and code below.`;
+
+  const prompt = `Uploaded sources & code:
+${contextBlock || "No files uploaded yet — teach from the student's prompt and core principles."}
+
+Weak / priority topics from Probe: ${weakTopics.join("; ") || "None yet"}
+Lesson order: ${planTopics || "Follow syllabus / prompt order"}
+
+Recent conversation:
+${recentHistory || "(Start of conversation)"}
+
+Student prompt: ${userPrompt}`;
+
+  const res = await routeCompletion({
+    tier: stage === "PROBE" ? "fast" : "strong",
+    system,
+    prompt,
+  });
+
+  return {
+    reply: res.text,
+    citations,
   };
 }

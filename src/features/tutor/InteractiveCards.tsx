@@ -13,14 +13,13 @@ export function ProbeCardWidget({
   onSubmit: (selectedIndex: number, reasoning: string) => void;
 }) {
   const [selected, setSelected] = useState<number>(card.submitted?.selectedIndex ?? -1);
-  const [why, setWhy] = useState(card.submitted?.reasoning ?? "");
   const done = Boolean(card.submitted);
 
   return (
     <div className="mt-2 rounded-2xl border border-border-strong/40 bg-surface p-3.5 space-y-2.5">
       <div className="flex items-center justify-between gap-2">
         <span className="rounded-full bg-[var(--domain-notes-tint)] px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[var(--domain-notes-text)]">
-          Diagnostic Probe · {card.conceptLabel}
+          Diagnostic Probe (MCQ) · {card.conceptLabel}
         </span>
         {done && (
           <span className="num text-xs font-extrabold text-fg">{card.submitted!.score}%</span>
@@ -57,24 +56,14 @@ export function ProbeCardWidget({
       </div>
 
       {!done ? (
-        <div className="space-y-2 pt-1">
-          <label className="block text-[11px] font-bold text-muted">
-            Explain your reasoning (Why is this true?):
-          </label>
-          <textarea
-            rows={2}
-            value={why}
-            onChange={(e) => setWhy(e.target.value)}
-            placeholder="Because..."
-            className="w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-xs text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus"
-          />
+        <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
-            disabled={busy || selected < 0 || why.trim().length < 4}
-            onClick={() => onSubmit(selected, why.trim())}
+            disabled={busy || selected < 0}
+            onClick={() => onSubmit(selected, "")}
             className="btn btn-lime btn-sm"
           >
-            {busy ? "Evaluating…" : "Submit Diagnosis"}
+            {busy ? "Checking…" : "Submit Answer"}
           </button>
         </div>
       ) : (
@@ -82,7 +71,7 @@ export function ProbeCardWidget({
           <p className="font-semibold text-fg">{card.submitted!.feedback}</p>
           {card.submitted!.detectedMisconception && (
             <p className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--warning-text)]">
-              <WarningCircle size={13} /> Detected gap: {card.submitted!.detectedMisconception}
+              <WarningCircle size={13} /> Focus area: {card.submitted!.detectedMisconception}
             </p>
           )}
         </div>

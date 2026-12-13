@@ -1,4 +1,4 @@
-export type TutorStage = "PROBE" | "PLAN" | "TEACH" | "PRACTICE";
+export type TutorStage = "PROBE" | "TEACH" | "PRACTICE" | "TEST" | "PLAN";
 export type ConceptStatus = "locked" | "probing" | "learning" | "mastered";
 export type EdgeRelation = "prerequisite" | "related" | "implements";
 export type QuestionFormat = "mcq" | "short_answer" | "code_trace" | "viva";

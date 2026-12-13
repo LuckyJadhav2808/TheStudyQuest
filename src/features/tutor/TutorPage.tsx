@@ -37,6 +37,7 @@ import {
   generateVivaCard,
   gradeVivaResponse,
   runDualLoopSolver,
+  runTutorChatTurn,
 } from "@/lib/tutor-engine";
 import { computeNextSm2 } from "@/lib/tutor-math";
 import { tutorStore } from "@/lib/tutor-store";
@@ -59,7 +60,15 @@ import { PredictCardWidget, ProbeCardWidget, VivaCardWidget } from "./Interactiv
 import { LessonDagMap } from "./LessonDagMap";
 
 type StudioTab = "tutor" | "map" | "solver" | "exam" | "bank";
-const STAGES: TutorStage[] = ["PROBE", "PLAN", "TEACH", "PRACTICE"];
+const STAGES: TutorStage[] = ["PROBE", "TEACH", "PRACTICE", "TEST"];
+const STAGE_LABELS: Record<TutorStage, string> = {
+  PROBE: "1. Probe (MCQ)",
+  TEACH: "2. Teach",
+  PRACTICE: "3. Practice",
+  TEST: "4. Test",
+  PLAN: "Plan",
+};
+const CODE_EXT_RE = /\.(txt|py|js|ts|tsx|jsx|java|cpp|c|cs|go|rs)$/i;
 
 export function TutorWorkspace() {
   const [workspaces, setWorkspaces] = useState<StudyWorkspace[] | null>(null);
@@ -92,6 +101,7 @@ export function TutorWorkspace() {
   // Bank review state
   const [reviewAnswer, setReviewAnswer] = useState("");
   const [noteStale, setNoteStale] = useState(false);
+  const [chatPrompt, setChatPrompt] = useState("");
 
   // Load workspaces & handle ?noteId= deep-link from Notes
   useEffect(() => {
@@ -274,24 +284,61 @@ export function TutorWorkspace() {
     setNewSubject("");
   };
 
-  const handleUploadSource = async (file: File) => {
-    if (!activeWs) return;
+  const handleUploadSources = async (fileList: FileList) => {
+    if (!activeWs || fileList.length === 0) return;
     setBusy(true);
     try {
-      const { chunks: parsed, summary } = await ingestFileToChunks(activeWs.id, file);
-      await tutorStore.addChunks(parsed);
-      const allChunks = [...chunks, ...parsed];
-      setChunks(allChunks);
-      const { nodes: gNodes, edges: gEdges } = await buildConceptGraphFromChunks(activeWs, allChunks);
+      let merged = [...chunks];
+      const names: string[] = [];
+      for (const file of Array.from(fileList)) {
+        const { chunks: parsed } = await ingestFileToChunks(activeWs.id, file);
+        await tutorStore.addChunks(parsed);
+        merged = [...merged, ...parsed];
+        names.push(file.name);
+      }
+      setChunks(merged);
+      const { nodes: gNodes, edges: gEdges } = await buildConceptGraphFromChunks(activeWs, merged);
       setNodes(gNodes);
       setEdges(gEdges);
-      strobiSay(summary, "tip");
+      strobiSay(`Added ${names.join(", ")}`, "tip");
     } catch (e) {
       strobiSay(e instanceof Error ? e.message : "Failed to parse file", "error");
     } finally {
       setBusy(false);
     }
   };
+
+  const handleDeleteSource = async (sourceFileName: string) => {
+    if (!activeWs) return;
+    setBusy(true);
+    try {
+      await tutorStore.deleteSourceFile(activeWs.id, sourceFileName);
+      const remaining = chunks.filter((c) => c.sourceFileName !== sourceFileName);
+      setChunks(remaining);
+      if (remaining.length > 0) {
+        const { nodes: gNodes, edges: gEdges } = await buildConceptGraphFromChunks(activeWs, remaining);
+        setNodes(gNodes);
+        setEdges(gEdges);
+      } else {
+        await tutorStore.saveGraph(activeWs.id, [], []);
+        setNodes([]);
+        setEdges([]);
+      }
+      strobiSay(`Removed ${sourceFileName}`, "tip");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uploadedFiles = useMemo(() => {
+    const map = new Map<string, { name: string; count: number; isCode: boolean }>();
+    for (const c of chunks) {
+      const prev = map.get(c.sourceFileName);
+      if (prev) prev.count += 1;
+      else map.set(c.sourceFileName, { name: c.sourceFileName, count: 1, isCode: CODE_EXT_RE.test(c.sourceFileName) });
+    }
+    return Array.from(map.values());
+  }, [chunks]);
 
   const importFromStudyQuestNotes = async () => {
     if (!activeWs) return;
@@ -420,6 +467,86 @@ export function TutorWorkspace() {
     }
   };
 
+  const switchStageMode = async (nextStage: TutorStage) => {
+    if (!activeWs || !session) return;
+    if (nextStage === "PROBE") {
+      await startProbeStage();
+      return;
+    }
+    setTab("tutor");
+    const modeHints: Record<TutorStage, string> = {
+      PROBE: "Switched to **Probe (MCQ)** mode.",
+      TEACH: "Switched to **Teach** mode. Ask about any topic, type **\"teach next topic\"**, or ask me to explain or shorten your attached code. I will stay in Teach mode until you switch.",
+      PRACTICE: "Switched to **Practice** mode. Ask for a problem, trace exercise, or submit your solution for feedback.",
+      TEST: "Switched to **Test** mode (exam proctor). Ask for a test question or submit your answer to be graded.",
+      PLAN: "Lesson plan ready.",
+    };
+    const msg: TutorMessage = {
+      id: uid(),
+      role: "assistant",
+      content: modeHints[nextStage],
+      timestamp: Date.now(),
+    };
+    await persistSession({
+      ...session,
+      stage: nextStage,
+      messages: [...session.messages, msg],
+    });
+  };
+
+  const handleSendTutorPrompt = async (override?: string) => {
+    const raw = (override ?? chatPrompt).trim();
+    if (!raw || !activeWs || !session || busy) return;
+    if (!override) setChatPrompt("");
+
+    // Keep current mode unless user explicitly asks to switch mode
+    let targetStage = session.stage;
+    if (/switch to probe|probe mode/i.test(raw)) targetStage = "PROBE";
+    else if (/switch to teach|teach mode/i.test(raw)) targetStage = "TEACH";
+    else if (/switch to practice|practice mode/i.test(raw)) targetStage = "PRACTICE";
+    else if (/switch to test|test mode/i.test(raw)) targetStage = "TEST";
+
+    const userMsg: TutorMessage = {
+      id: uid(),
+      role: "user",
+      content: raw,
+      timestamp: Date.now(),
+    };
+    const withUser: TutorSession = {
+      ...session,
+      stage: targetStage,
+      messages: [...session.messages, userMsg],
+    };
+    await persistSession(withUser);
+    setBusy(true);
+    try {
+      const { reply, citations } = await runTutorChatTurn({
+        workspace: activeWs,
+        stage: targetStage,
+        userPrompt: raw,
+        chunks,
+        nodes,
+        lessonPlan: session.lessonPlan,
+        history: withUser.messages,
+      });
+      const assistantMsg: TutorMessage = {
+        id: uid(),
+        role: "assistant",
+        content: reply,
+        timestamp: Date.now(),
+        citations,
+      };
+      await persistSession({
+        ...withUser,
+        messages: [...withUser.messages, assistantMsg],
+      });
+    } catch (e) {
+      strobiSay(e instanceof Error ? e.message : "Tutor could not reply", "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const startPracticeViva = async () => {
     if (!activeWs || !session) return;
     setBusy(true);
@@ -543,19 +670,52 @@ export function TutorWorkspace() {
 
         {/* Ingestion & Exporters */}
         <div className="space-y-1.5 border-t border-line/40 pt-2.5 shrink-0">
-          <p className="text-[10px] font-extrabold uppercase tracking-wider text-muted">
-            Sources ({chunks.length} chunks)
-          </p>
+          <div className="flex items-center justify-between">
+            <p className="text-[10px] font-extrabold uppercase tracking-wider text-muted">
+              Uploaded Files ({uploadedFiles.length})
+            </p>
+            <span className="text-[10px] font-semibold text-muted">{chunks.length} chunks</span>
+          </div>
+
+          {uploadedFiles.length > 0 && (
+            <div className="scroll-thin max-h-28 space-y-1 pr-0.5">
+              {uploadedFiles.map((uf) => (
+                <div
+                  key={uf.name}
+                  className="flex items-center justify-between gap-1.5 rounded-xl border border-line/50 bg-surface px-2.5 py-1 text-[11px]"
+                >
+                  <span className="min-w-0 flex-1 truncate font-bold text-fg" title={uf.name}>
+                    {uf.isCode ? "Code · " : ""}{uf.name}
+                  </span>
+                  <span className="shrink-0 rounded-full bg-surface-2 px-1.5 py-0.5 text-[10px] font-semibold text-muted">
+                    {uf.count}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleDeleteSource(uf.name)}
+                    aria-label={`Delete ${uf.name}`}
+                    title={`Delete ${uf.name}`}
+                    className="p-0.5 text-muted hover:text-danger transition-colors"
+                  >
+                    <Trash size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <label className="btn btn-sm w-full cursor-pointer justify-start bg-surface">
-            <UploadSimple size={14} /> Upload PDF / Note / Code
+            <UploadSimple size={14} /> Add PDF / Theory / Code (.txt)
             <input
               type="file"
+              multiple
               hidden
-              accept=".pdf,.docx,.md,.txt,.py,.js,.ts,.tsx,.java,.cpp"
+              accept=".pdf,.docx,.md,.txt,.py,.js,.ts,.tsx,.java,.cpp,.c"
               onChange={(e) => {
-                const f = e.target.files?.[0];
+                const files = e.target.files;
+                if (files && files.length > 0) void handleUploadSources(files);
                 e.target.value = "";
-                if (f) void handleUploadSource(f);
               }}
             />
           </label>
@@ -635,27 +795,22 @@ export function TutorWorkspace() {
       className="h-full"
     >
       <div className="flex h-full min-h-0 flex-col gap-3">
-        {/* Stage Progress Header (Probe -> Plan -> Teach -> Practice) */}
+        {/* Stage Progress Header (Probe -> Teach -> Practice -> Test) */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line/50 bg-surface-2/70 px-3 py-2 shrink-0">
           <div className="flex flex-wrap items-center gap-1.5">
-            {STAGES.map((st, idx) => {
+            {STAGES.map((st) => {
               const active = mainStage === st;
               return (
                 <button
                   key={st}
                   type="button"
                   disabled={busy}
-                  onClick={() => {
-                    if (st === "PROBE") void startProbeStage();
-                    else if (st === "PLAN") void advanceToPlan();
-                    else if (st === "TEACH") void startTeachStep();
-                    else void startPracticeViva();
-                  }}
+                  onClick={() => void switchStageMode(st)}
                   className={`rounded-full px-3 py-1 text-[11px] font-extrabold transition ${
                     active ? "bg-ink text-paper" : "bg-surface text-muted hover:text-fg"
                   }`}
                 >
-                  {idx + 1}. {st}
+                  {STAGE_LABELS[st]}
                 </button>
               );
             })}
@@ -829,22 +984,88 @@ export function TutorWorkspace() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <div className="flex flex-wrap gap-1.5">
-                <button type="button" disabled={busy} onClick={() => void startProbeStage()} className="chip !min-h-8 text-xs font-bold bg-surface">
-                  New Probe
-                </button>
-                <button type="button" disabled={busy} onClick={() => void advanceToPlan()} className="chip !min-h-8 text-xs font-bold bg-surface">
-                  Build Plan DAG
-                </button>
-                <button type="button" disabled={busy} onClick={() => void startTeachStep()} className="chip !min-h-8 text-xs font-bold bg-surface">
-                  Next Teach Step
-                </button>
-                <button type="button" disabled={busy} onClick={() => void startPracticeViva()} className="chip !min-h-8 text-xs font-bold bg-surface">
-                  Viva Drill
-                </button>
+            {/* Quick Actions + Prompt Input */}
+            <div className="space-y-2 shrink-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSendTutorPrompt("Teach me the next topic from my uploaded notes step by step.")}
+                    className="chip !min-h-7 text-[11px] font-bold bg-surface"
+                  >
+                    Teach next topic
+                  </button>
+                  {uploadedFiles.some((f) => f.isCode) && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSendTutorPrompt("Explain the attached code clearly line by line.")}
+                        className="chip !min-h-7 text-[11px] font-bold bg-surface"
+                      >
+                        Explain code
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSendTutorPrompt("Suggest a smaller, cleaner code approach for the attached code.")}
+                        className="chip !min-h-7 text-[11px] font-bold bg-surface"
+                      >
+                        Shorter code approach
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void startProbeStage()}
+                    className="chip !min-h-7 text-[11px] font-bold bg-surface"
+                  >
+                    New Probe (MCQ)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void startPracticeViva()}
+                    className="chip !min-h-7 text-[11px] font-bold bg-surface"
+                  >
+                    Viva Drill
+                  </button>
+                </div>
+                {busy && <span className="text-xs font-bold text-muted animate-pulse">Tutor thinking…</span>}
               </div>
-              {busy && <span className="text-xs font-bold text-muted animate-pulse">Tutor thinking…</span>}
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleSendTutorPrompt();
+                }}
+                className="flex items-end gap-2 rounded-2xl border border-line bg-surface p-2 shadow-2xs"
+              >
+                <textarea
+                  rows={2}
+                  value={chatPrompt}
+                  onChange={(e) => setChatPrompt(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSendTutorPrompt();
+                    }
+                  }}
+                  placeholder={`Ask in ${STAGE_LABELS[mainStage]} mode (e.g. "Teach topic 1", "Explain the code", "Suggest a smaller approach")…`}
+                  className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-xs text-fg placeholder:text-muted focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !chatPrompt.trim()}
+                  aria-label="Send prompt"
+                  className="btn btn-lime btn-sm !min-h-9 shrink-0 px-3.5"
+                >
+                  <PaperPlaneTilt size={15} weight="fill" />
+                  Send
+                </button>
+              </form>
             </div>
           </div>
         )}
