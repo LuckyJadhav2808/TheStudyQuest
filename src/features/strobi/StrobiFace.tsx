@@ -1,5 +1,6 @@
 "use client";
-import { useId } from "react";
+
+import { useEffect, useRef } from "react";
 import type { Mood } from "./store";
 
 export type StrobiPose =
@@ -11,7 +12,190 @@ export type StrobiPose =
   | "sparkle"
   | "sad-no-streak";
 
-/** 2D Strobi: used for fallback, toasts, empty states, 404, login, and pose props. */
+// Single shared pointer state so N Strobi instances never attach N window listeners.
+const pointer = { x: 0, y: 0, movedAt: 0 };
+const subscribers = new Set<() => void>();
+let listenerAttached = false;
+
+function ensurePointerListener() {
+  if (listenerAttached || typeof window === "undefined") return;
+  listenerAttached = true;
+  window.addEventListener(
+    "pointermove",
+    (e) => {
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = (e.clientY / window.innerHeight) * 2 - 1;
+      pointer.movedAt = performance.now();
+      subscribers.forEach((fn) => fn());
+    },
+    { passive: true }
+  );
+}
+
+function drawStrobiFrame(
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  mood: StrobiPose,
+  level: number,
+  gazeX: number,
+  gazeY: number,
+  squash: number,
+  blink: number,
+  t: number
+) {
+  ctx.clearRect(0, 0, size, size);
+
+  const scale = size / 100;
+  const cx = size / 2;
+  const bob =
+    mood === "sleepy"
+      ? Math.sin(t * 1.4) * 1.2 * scale
+      : mood === "idle" || mood === "sad-no-streak"
+        ? 0
+        : Math.sin(t * 2.8) * 1.8 * scale;
+  const cy = size / 2 + 2 * scale + bob;
+  const sx = 1 + squash * 0.45;
+  const sy = 1 - squash * 0.36;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(sx * scale, sy * scale);
+
+  // Soft ambient aura for celebratory / focus moods
+  if (mood === "celebrate" || mood === "cheer" || mood === "cheering" || mood === "sparkle" || mood === "headphones") {
+    const auraColor =
+      mood === "headphones" ? "rgba(31, 214, 193, 0.28)" : "rgba(217, 255, 69, 0.34)";
+    const aura = ctx.createRadialGradient(0, 0, 18, 0, 0, 48);
+    aura.addColorStop(0, auraColor);
+    aura.addColorStop(1, "transparent");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, 48, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Headphones behind body
+  if (mood === "headphones") {
+    ctx.strokeStyle = "#1B1A17";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(0, -2, 42, Math.PI * 1.06, Math.PI * -0.06);
+    ctx.stroke();
+    ctx.fillStyle = "#D9FF45";
+    ctx.beginPath();
+    ctx.roundRect(-45, -10, 9, 20, 4.5);
+    ctx.roundRect(36, -10, 9, 20, 4.5);
+    ctx.fill();
+  }
+
+  // Main blue orb body
+  const bodyGrad = ctx.createRadialGradient(-10, -12, 4, 0, 0, 38);
+  bodyGrad.addColorStop(0, "#9ccbff");
+  bodyGrad.addColorStop(0.52, "#2E8BFF");
+  bodyGrad.addColorStop(1, "#1757c4");
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 36, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Top glossy highlight
+  ctx.fillStyle = "rgba(255,255,255,0.28)";
+  ctx.beginPath();
+  ctx.ellipse(-10, -15, 11, 5.5, -0.45, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Eyes following cursor
+  const ex = gazeX * 5.2;
+  const ey = gazeY * 3.6;
+  const eyeOpen = Math.max(0.14, 1 - blink);
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.lineCap = "round";
+
+  [-11.5, 11.5].forEach((ox, idx) => {
+    const px = ox + ex;
+    const py = -1 + ey;
+
+    if (mood === "happy" || mood === "cheer" || mood === "cheering" || mood === "celebrate" || mood === "sparkle") {
+      ctx.lineWidth = 4.6;
+      ctx.beginPath();
+      ctx.moveTo(px - 5.5, py + 2);
+      ctx.quadraticCurveTo(px, py - 7, px + 5.5, py + 2);
+      ctx.stroke();
+    } else if (mood === "sad-no-streak") {
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(px - 5.5, py - 2);
+      ctx.quadraticCurveTo(px, py + 6, px + 5.5, py - 2);
+      ctx.stroke();
+    } else if (mood === "sleepy") {
+      ctx.beginPath();
+      ctx.roundRect(px - 6, py + 1, 12, 3.6, 1.8);
+      ctx.fill();
+    } else if ((mood === "thinking" || mood === "reading") && idx === 0) {
+      const h = 11 * eyeOpen;
+      ctx.beginPath();
+      ctx.roundRect(px - 4.2, py - h / 2, 8.4, h, 4.2);
+      ctx.fill();
+    } else if (mood === "alert" || mood === "worried") {
+      const h = 21 * eyeOpen;
+      ctx.beginPath();
+      ctx.roundRect(px - 4.5, py - h / 2, 9, h, 4.5);
+      ctx.fill();
+    } else {
+      const h = 17 * eyeOpen;
+      ctx.beginPath();
+      ctx.roundRect(px - 4.2, py - h / 2, 8.4, h, 4.2);
+      ctx.fill();
+    }
+  });
+
+  // Rosy cheeks on happy / celebrate / cheer
+  if (mood === "happy" || mood === "cheer" || mood === "cheering" || mood === "celebrate") {
+    ctx.fillStyle = "rgba(255, 139, 74, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(-19 + ex * 0.4, 9 + ey * 0.4, 4.5, 2.6, 0, 0, Math.PI * 2);
+    ctx.ellipse(19 + ex * 0.4, 9 + ey * 0.4, 4.5, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Level 5+ tiny golden crown
+  if (level >= 5) {
+    ctx.fillStyle = "#F5C400";
+    ctx.beginPath();
+    ctx.moveTo(-10, -34);
+    ctx.lineTo(-7, -43);
+    ctx.lineTo(0, -38);
+    ctx.lineTo(7, -43);
+    ctx.lineTo(10, -34);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  ctx.restore();
+
+  // Floating props outside squash transform
+  if (mood === "celebrate" || mood === "sparkle" || level >= 15) {
+    ctx.fillStyle = "#D9FF45";
+    [
+      [-36, -28],
+      [35, -30],
+      [38, 12],
+    ].forEach(([sx0, sy0], i) => {
+      const r = (2.4 + Math.sin(t * 4 + i) * 0.8) * scale;
+      ctx.beginPath();
+      ctx.arc(cx + sx0 * scale, cy + sy0 * scale, Math.max(1, r), 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+}
+
+/**
+ * Interactive 2D Canvas Strobi mascot.
+ * Lightweight (~4 KB, zero WebGL) with shared cursor-tracking gaze, natural blinking,
+ * and click squash physics that automatically pauses when idle to save battery.
+ */
 export function StrobiFace({
   mood = "idle",
   size = 48,
@@ -23,86 +207,136 @@ export function StrobiFace({
   level?: number;
   className?: string;
 }) {
-  const id = useId().replace(/:/g, "");
-  const eye = (cx: number, rot: number) => {
-    switch (mood) {
-      case "happy":
-      case "cheer":
-      case "cheering":
-      case "celebrate":
-      case "sparkle":
-        return <path d={`M${cx - 7} 54 Q${cx} 42 ${cx + 7} 54`} stroke="#fff" strokeWidth="7" strokeLinecap="round" fill="none" transform={`rotate(${rot} ${cx} 50)`} />;
-      case "sleepy":
-        return <rect x={cx - 8} y={52} width="16" height="5" rx="2.5" fill="#fff" transform={`rotate(${rot} ${cx} 54)`} />;
-      case "alert":
-      case "worried":
-        return <rect x={cx - 6} y={34} width="12" height="36" rx="6" fill="#fff" />;
-      case "sad-no-streak":
-        return <path d={`M${cx - 7} 48 Q${cx} 57 ${cx + 7} 48`} stroke="#fff" strokeWidth="6" strokeLinecap="round" fill="none" />;
-      case "thinking":
-      case "reading":
-        return <rect x={cx - 6} y={cx > 60 ? 36 : 42} width="12" height={cx > 60 ? 32 : 22} rx="6" fill="#fff" transform={`rotate(${rot} ${cx} 50)`} />;
-      default:
-        return <rect x={cx - 6} y={36} width="12" height="32" rx="6" fill="#fff" transform={`rotate(${rot} ${cx} 52)`} />;
-    }
-  };
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stateRef = useRef({
+    gazeX: 0,
+    gazeY: 0,
+    squash: 0,
+    squashVel: 0,
+    blink: 0,
+    nextBlinkAt: 2200,
+    rafId: 0,
+    wake: () => {},
+  });
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    ensurePointerListener();
+
+    const reducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    const st = stateRef.current;
+    let running = false;
+
+    const step = (now: number) => {
+      if (document.hidden) {
+        running = false;
+        return;
+      }
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const targetPx = Math.max(16, Math.round(size * dpr));
+      if (canvas.width !== targetPx || canvas.height !== targetPx) {
+        canvas.width = targetPx;
+        canvas.height = targetPx;
+      }
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        running = false;
+        return;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      if (reducedMotion) {
+        drawStrobiFrame(ctx, size, mood, level, 0, 0, 0, 0, 0);
+        running = false;
+        return;
+      }
+
+      const rect = canvas.getBoundingClientRect();
+      const centerX = (rect.left + rect.width / 2) / (window.innerWidth || 1) * 2 - 1;
+      const centerY = (rect.top + rect.height / 2) / (window.innerHeight || 1) * 2 - 1;
+      const tx = Math.max(-1, Math.min(1, (pointer.x - centerX) * 1.8));
+      const ty = Math.max(-1, Math.min(1, (pointer.y - centerY) * 1.8));
+
+      st.gazeX += (tx - st.gazeX) * 0.18;
+      st.gazeY += (ty - st.gazeY) * 0.18;
+
+      st.squashVel += -st.squash * 0.24;
+      st.squashVel *= 0.76;
+      st.squash += st.squashVel;
+
+      if (now >= st.nextBlinkAt) {
+        st.blink = 1;
+        st.nextBlinkAt = now + 2600 + Math.random() * 2400;
+      }
+      st.blink *= 0.7;
+
+      drawStrobiFrame(ctx, size, mood, level, st.gazeX, st.gazeY, st.squash, st.blink, now * 0.001);
+
+      const recentMove = now - pointer.movedAt < 750;
+      const settling =
+        Math.abs(tx - st.gazeX) > 0.015 ||
+        Math.abs(ty - st.gazeY) > 0.015 ||
+        Math.abs(st.squash) > 0.008 ||
+        Math.abs(st.squashVel) > 0.008 ||
+        st.blink > 0.02;
+      const activeMood =
+        mood === "celebrate" ||
+        mood === "cheer" ||
+        mood === "cheering" ||
+        mood === "sparkle" ||
+        mood === "sleepy";
+
+      if (recentMove || settling || activeMood) {
+        st.rafId = requestAnimationFrame(step);
+      } else {
+        running = false;
+      }
+    };
+
+    const wake = () => {
+      if (running || document.hidden) return;
+      running = true;
+      st.rafId = requestAnimationFrame(step);
+    };
+    st.wake = wake;
+
+    subscribers.add(wake);
+    // Periodic blink wakeup when visible
+    const blinkInterval = window.setInterval(() => {
+      if (!document.hidden && !reducedMotion) {
+        st.nextBlinkAt = performance.now();
+        wake();
+      }
+    }, 3600);
+
+    wake();
+
+    return () => {
+      subscribers.delete(wake);
+      window.clearInterval(blinkInterval);
+      cancelAnimationFrame(st.rafId);
+    };
+  }, [mood, size, level]);
 
   return (
-    <svg width={size} height={size} viewBox="0 0 100 100" className={className} role="img" aria-label={`Strobi, ${mood}`}>
-      <defs>
-        <radialGradient id={`g${id}`} cx="38%" cy="32%" r="75%">
-          <stop offset="0" stopColor="#9ccbff" />
-          <stop offset="0.5" stopColor="#2E8BFF" />
-          <stop offset="1" stopColor="#1757c4" />
-        </radialGradient>
-      </defs>
-
-      {/* Headphones behind body */}
-      {mood === "headphones" && (
-        <>
-          <path d="M12 52 C12 20, 88 20, 88 52" stroke="#12110F" strokeWidth="7" strokeLinecap="round" fill="none" />
-          <rect x="4" y="42" width="14" height="24" rx="7" fill="#D9FF45" stroke="#12110F" strokeWidth="3" />
-          <rect x="82" y="42" width="14" height="24" rx="7" fill="#D9FF45" stroke="#12110F" strokeWidth="3" />
-        </>
-      )}
-
-      {/* Crown unlocked at level >= 10 */}
-      {level >= 10 && (
-        <polygon points="34,14 40,4 50,12 60,4 66,14" fill="#F5B301" stroke="#12110F" strokeWidth="2.5" strokeLinejoin="round" />
-      )}
-
-      <circle cx="50" cy="52" r="42" fill={`url(#g${id})`} />
-      <ellipse cx="34" cy="30" rx="12" ry="7" fill="#fff" opacity="0.35" transform="rotate(-30 34 30)" />
-      {eye(52, 8)}
-      {eye(72, 8)}
-
-      {/* Glasses unlocked at level >= 5 (or reading pose) */}
-      {(level >= 5 || mood === "reading") && (
-        <g stroke="#12110F" strokeWidth="2.8" fill="none">
-          <rect x="41" y="39" width="18" height="16" rx="5" />
-          <rect x="63" y="39" width="18" height="16" rx="5" />
-          <line x1="59" y1="47" x2="63" y2="47" />
-        </g>
-      )}
-
-      {/* Scarf unlocked at level >= 2 */}
-      {level >= 2 && (
-        <path d="M22 82 Q50 92 78 82 L74 91 Q50 98 26 91 Z" fill="#FF8B4A" stroke="#12110F" strokeWidth="2.5" />
-      )}
-
-      {/* Pose props */}
-      {(mood === "cheer" || mood === "cheering" || mood === "celebrate") && (
-        <circle cx="82" cy="68" r="5" fill="#FF8B4A" opacity="0.8" />
-      )}
-      {mood === "sparkle" && (
-        <path d="M84 16 L86 22 L92 24 L86 26 L84 32 L82 26 L76 24 L82 22 Z" fill="#D9FF45" stroke="#12110F" strokeWidth="2" />
-      )}
-      {mood === "sad-no-streak" && (
-        <path d="M80 62 C80 68, 86 70, 86 64 C86 60, 82 56, 80 62 Z" fill="#9ccbff" stroke="#1757c4" strokeWidth="1.5" />
-      )}
-      {mood === "reading" && (
-        <path d="M26 76 L50 70 L74 76 V92 L50 86 L26 92 Z" fill="#E8E4FF" stroke="#12110F" strokeWidth="2.5" strokeLinejoin="round" />
-      )}
-    </svg>
+    <canvas
+      ref={canvasRef}
+      width={size}
+      height={size}
+      style={className ? undefined : { width: size, height: size }}
+      onPointerDown={() => {
+        stateRef.current.squashVel = 0.22;
+        stateRef.current.wake();
+      }}
+      className={className}
+      role="img"
+      aria-label={`Strobi, ${mood}`}
+    />
   );
 }

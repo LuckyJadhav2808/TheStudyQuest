@@ -8,9 +8,16 @@ import { Modal } from "@/components/ui/modal";
 import { PageFrame } from "@/components/ui/misc";
 import { useIsMobile } from "@/components/ui/useMedia";
 import { updateSettings, useSettings } from "@/core/settings";
+import dynamic from "next/dynamic";
 import { Checkbox } from "@/components/ui/checkbox";
-import { FlowStation, LoFiCard, NotesDeck, QuestsCard, VelocityCard } from "./HomeWidgets";
+import { Skeleton } from "@/components/ui/misc";
+import { FlowStation, NotesDeck, QuestsCard, VelocityCard } from "./HomeWidgets";
 import { HomeBanner } from "./HomeBanner";
+
+const LoFiCard = dynamic(() => import("./LoFiCard").then((m) => m.LoFiCard), {
+  ssr: false,
+  loading: () => <Skeleton className="h-full min-h-[160px] rounded-[28px]" />,
+});
 
 const WIDGETS = [["banner", "Scenic sky banner"], ["streak", "Streak sticker"], ["chest", "Daily chest"], ["exam", "Exam radar"], ["velocity", "Study velocity"], ["lofi", "Lo-Fi player"], ["notes", "Notes deck"]] as const;
 const SPAN: Record<number, string> = { 1: "lg:col-span-12", 2: "lg:col-span-6", 3: "lg:col-span-4" };

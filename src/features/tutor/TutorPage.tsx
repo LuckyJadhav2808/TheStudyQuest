@@ -146,6 +146,17 @@ export function TutorWorkspace() {
         setWorkspaces(list);
         setActiveId(list[0].id);
       }
+    }).catch(() => {
+      const fallbackWs: StudyWorkspace = {
+        id: uid(),
+        subject: "Computer Science",
+        title: "Starter Study Workspace",
+        syllabusTopics: ["Core Concepts", "Problem Solving"],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      setWorkspaces([fallbackWs]);
+      setActiveId(fallbackWs.id);
     });
   }, []);
 

@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Brain, Command, ListChecks, Timer } from "@phosphor-icons/react";
 import { StrobiFace } from "./StrobiFace";
@@ -27,7 +27,7 @@ export function StrobiRailButton() {
         setMenu(!menuOpen);
       }}
       style={{ width: "clamp(38px, 5.5vh, 48px)", height: "clamp(38px, 5.5vh, 48px)" }}
-      className={`group relative grid place-items-center rounded-full bg-soft/15 text-paper transition hover:scale-105 hover:bg-soft/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime shrink-0 ${mood === "cheer" || mood === "celebrate" ? "animate-bounce" : ""}`}
+      className={`group relative grid place-items-center rounded-full bg-soft/15 text-paper transition-[transform,background-color] duration-150 hover:scale-105 hover:bg-soft/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime shrink-0 ${mood === "cheer" || mood === "celebrate" ? "animate-bounce" : ""}`}
     >
       <div className="relative z-10 size-9 overflow-hidden rounded-full pointer-events-none">
         <Fallback />
@@ -37,7 +37,7 @@ export function StrobiRailButton() {
           z
         </span>
       )}
-      <span role="tooltip" className="pointer-events-none absolute left-[calc(100%+16px)] z-50 flex items-center whitespace-nowrap rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-paper opacity-0 shadow-lg transition group-hover:opacity-100 group-focus-visible:opacity-100">
+      <span role="tooltip" className="pointer-events-none absolute left-[calc(100%+16px)] z-50 flex items-center whitespace-nowrap rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-paper opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
         <span aria-hidden className="absolute -left-1 size-2.5 rotate-45 bg-ink" />
         <span className="relative z-10">Strobi ({mood})</span>
       </span>
@@ -52,6 +52,15 @@ export function StrobiDock() {
   const { bouncy } = useMotionConfig();
   const go = (fn: () => void) => () => { setMenu(false); fn(); };
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenu(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menuOpen, setMenu]);
+
   const fanItems = [
     { l: "Ask AI", i: <Brain size={20} weight="duotone" />, f: () => router.push("/chat"), x: 64, y: -12, bg: "bg-lavender text-[#12110f]" },
     { l: "Start Focus", i: <Timer size={20} weight="duotone" />, f: () => router.push("/timer"), x: 56, y: 38, bg: "bg-lime text-[#12110f]" },
@@ -64,6 +73,13 @@ export function StrobiDock() {
       <AnimatePresence>
         {menuOpen && (
           <>
+            {/* Click-outside dismissal backdrop */}
+            <div
+              aria-hidden
+              onClick={() => setMenu(false)}
+              className="fixed inset-0 z-[75]"
+            />
+
             {/* Mobile compact menu */}
             <motion.div
               role="menu"
@@ -99,7 +115,7 @@ export function StrobiDock() {
                   className={`group absolute grid size-11 place-items-center rounded-full border-[1.5px] border-ink shadow-lg cursor-pointer ${m.bg}`}
                 >
                   {m.i}
-                  <span className="pointer-events-none absolute left-13 whitespace-nowrap rounded-full bg-ink px-2.5 py-1 text-[11px] font-bold text-paper opacity-0 shadow-md transition group-hover:opacity-100">
+                  <span className="pointer-events-none absolute left-13 whitespace-nowrap rounded-full bg-ink px-2.5 py-1 text-[11px] font-bold text-paper opacity-0 shadow-md transition-opacity duration-150 group-hover:opacity-100">
                     {m.l}
                   </span>
                 </motion.button>

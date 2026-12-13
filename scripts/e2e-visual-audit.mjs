@@ -72,16 +72,21 @@ async function run() {
     // 0. Create guest profile on /login so Boot.tsx doesn't redirect protected routes
     const t0 = performance.now();
     await page.goto(`${BASE_URL}/login`, { waitUntil: "domcontentloaded", timeout: 90000 });
-    await page.waitForTimeout(1000);
     const guestBtn = page
       .locator('button:has-text("Start studying"), button:has-text("Continue without an account")')
       .first();
+    await guestBtn.waitFor({ state: "visible", timeout: 25000 }).catch(() => undefined);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: path.join(OUT_DIR, "login-desktop.png") });
     if (await guestBtn.isVisible().catch(() => false)) {
       await guestBtn.click();
       await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 }).catch(() => undefined);
+    } else {
+      await page.goto(BASE_URL, { waitUntil: "domcontentloaded", timeout: 90000 });
     }
-    await page.goto(BASE_URL, { waitUntil: "domcontentloaded", timeout: 90000 });
-    await page.waitForTimeout(1200);
+    await page.locator('button:has-text("Start")').first().waitFor({ state: "visible", timeout: 25000 }).catch(() => undefined);
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(OUT_DIR, "home-desktop.png") });
     const homeMs = Math.round(performance.now() - t0);
     record("Home route loads", !page.url().includes("/login"), `${homeMs} ms (url: ${page.url()})`);
 
@@ -90,9 +95,9 @@ async function run() {
     const hasSyncAnxiety = /Pending sync|Syncing…/i.test(bodyTextHome);
     record("Header silent background sync", !hasSyncAnxiety, hasSyncAnxiety ? "Found sync pill in header" : "Clean");
 
-    // 2. Check Rail renders 2D Strobi SVG
-    const railStrobi = await page.locator('button[aria-label*="Strobi"] svg[aria-label*="Strobi"]').count();
-    record("Rail renders 2D Strobi SVG", railStrobi > 0, `count=${railStrobi}`);
+    // 2. Check Rail renders 2D Strobi Canvas
+    const railStrobi = await page.locator('button[aria-label*="Strobi"] canvas[aria-label*="Strobi"]').count();
+    record("Rail renders 2D Strobi Canvas", railStrobi > 0, `count=${railStrobi}`);
 
     // 3. Test /notes: footer toolbar, Strobi mascot, Study in Tutor link, IndexedDB save/reload
     await page.goto(`${BASE_URL}/notes`, { waitUntil: "domcontentloaded", timeout: 90000 });

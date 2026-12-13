@@ -3,8 +3,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import Link from "next/link";
 import NumberFlow from "@number-flow/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { motion } from "motion/react";
-import { ArrowUpRight, Cards, CaretLeft, CaretRight, Check, Eye, Gift, Headphones, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
+import { ArrowUpRight, Cards, CaretLeft, CaretRight, Check, Eye, Gift, Lightning, Pause, Play, Plus } from "@phosphor-icons/react";
 import { differenceInCalendarDays, parseISO, subDays, format } from "date-fns";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CurvedCorner } from "@/components/shapes";
@@ -14,21 +13,19 @@ import { HeroCard } from "@/components/ui/design-primitives";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Empty, IconBadge, ProgressBar, Segmented } from "@/components/ui/misc";
 import { TickBarProgress } from "@/components/ui/StudyVisuals";
-import { NowPlaying } from "@/components/kokonutui/liquid-glass-card";
+import { OrbitalChronoDial } from "./OrbitalChronoDial";
 import { StrobiFace } from "@/features/strobi/StrobiFace";
 import { db } from "@/core/db";
 import { emit } from "@/core/events";
-import { buffsRepo, examsRepo, flashcardsRepo, habitsRepo, notesRepo, tasksRepo, timetableRepo } from "@/core/repos";
+import { buffsRepo, habitsRepo, tasksRepo } from "@/core/repos";
 import { updateSettings, useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
 import { strobiSay } from "@/features/strobi/toast";
 import { useRows } from "@/features/shared/hooks";
-import { HourglassTimer } from "@/features/timer/HourglassTimer";
 import { useTimer } from "@/features/timer/useTimer";
 import { HABIT_ICONS } from "@/features/habits/HabitsPage";
 import { toggleHabit } from "@/features/habits/habitActions";
-import { CHANNELS, useAmbient } from "@/lib/ambient";
-import { useYtMusic } from "@/lib/ytMusic";
+
 import { todayKey } from "@/lib/utils";
 
 const emptySubscribe = () => () => {};
@@ -49,8 +46,8 @@ export function ChestTile() {
     <button
       onClick={() => void open()}
       disabled={!ready}
-      className={`inline-flex min-h-9 sm:min-h-0 items-center gap-2 rounded-full border border-[var(--warning-text)]/30 bg-[color-mix(in_srgb,var(--warning-tint)_88%,var(--surface))] px-3 py-1.5 text-left text-[var(--warning-text)] shadow-2xs transition hover:brightness-95 disabled:opacity-60 ${
-        ready ? "ring-2 ring-primary/80 animate-pulse motion-reduce:animate-none" : ""
+      className={`inline-flex min-h-9 sm:min-h-0 items-center gap-2 rounded-full border border-[var(--warning-text)]/30 bg-[color-mix(in_srgb,var(--warning-tint)_88%,var(--surface))] px-3 py-1.5 text-left text-[var(--warning-text)] shadow-2xs transition-[filter,transform] duration-150 hover:brightness-95 disabled:opacity-60 ${
+        ready ? "ring-2 ring-primary/80" : ""
       }`}
       aria-label="Daily treasure chest"
     >
@@ -61,11 +58,15 @@ export function ChestTile() {
 }
 
 export function ExamTile() {
-  const exams = useRows(examsRepo) ?? [];
-  const next = exams
-    .map((e) => ({ e, d: differenceInCalendarDays(parseISO(e.date), new Date()) }))
-    .filter((x) => x.d >= 0)
-    .sort((a, b) => a.d - b.d)[0];
+  const today = todayKey();
+  const next = useLiveQuery(async () => {
+    const upcoming = await db.exams.where("date").aboveOrEqual(today).toArray();
+    return upcoming
+      .filter((e) => !e.deletedAt)
+      .map((e) => ({ e, d: differenceInCalendarDays(parseISO(e.date), new Date()) }))
+      .filter((x) => x.d >= 0)
+      .sort((a, b) => a.d - b.d)[0];
+  }, [today], undefined);
   const color = !next ? "var(--muted)" : next.d > 30 ? "var(--domain-stats-fill)" : next.d >= 7 ? "var(--warning)" : "var(--danger)";
 
   return (
@@ -98,8 +99,17 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
   const today = todayKey();
   const logs = useLiveQuery(() => db.studyLogs.where("date").equals(today).toArray(), [today], []);
   const buffs = useRows(buffsRepo);
-  const classes = useRows(timetableRepo);
-  const exams = useRows(examsRepo);
+  const dayIdx = (new Date().getDay() + 6) % 7;
+  const classes = useLiveQuery(
+    () => db.timetable.where("day").equals(dayIdx).filter((c) => !c.deletedAt).toArray(),
+    [dayIdx],
+    []
+  );
+  const exams = useLiveQuery(
+    () => db.exams.where("date").aboveOrEqual(today).filter((e) => !e.deletedAt).toArray(),
+    [today],
+    []
+  );
   const nowMs = useSyncExternalStore(emptySubscribe, getClientNow, () => 0);
   const activeBuff = nowMs > 0 ? (buffs ?? []).find((b) => b.expiresAt > nowMs) : undefined;
   const upNext = useMemo(() => {
@@ -126,13 +136,8 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
     t.setMins(kind, mins);
   };
 
-  const hour = new Date().getHours();
-  const timeGlow =
-    hour < 12
-      ? "radial-gradient(circle at 18% 15%, var(--domain-focus-tint), transparent 58%)"
-      : hour < 17
-      ? "radial-gradient(circle at 18% 15%, var(--domain-quests-tint), transparent 58%)"
-      : "radial-gradient(circle at 18% 15%, var(--domain-notes-tint), transparent 58%)";
+  const activeMins = t.kind === "focus" ? t.mins.focus : t.kind === "short" ? t.mins.short : t.mins.long;
+  const xpReward = t.kind === "focus" ? Math.max(10, Math.round(activeMins * 2)) : 0;
 
   return (
     <HeroCard
@@ -141,19 +146,48 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
       title="Flow Station"
       subtitle={upNext ?? "Pick a block, press start. XP lands when it ends."}
       decorations={
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-70"
-          style={{ backgroundImage: timeGlow }}
-        />
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          {/* Studio Arcs: clean corner accents + concentric orbital arcs */}
+          <div
+            className="absolute -right-12 -top-12 size-64 rounded-full opacity-35"
+            style={{ background: "radial-gradient(circle, var(--primary) 0%, transparent 68%)" }}
+          />
+          <div
+            className="absolute -bottom-16 -left-10 size-56 rounded-full opacity-25"
+            style={{ background: "radial-gradient(circle, var(--domain-stats-accent, #1FD6C1) 0%, transparent 68%)" }}
+          />
+          <div className="absolute -right-10 -top-10 size-44 rounded-full border border-fg/10" />
+          <div className="absolute -right-16 -top-16 size-64 rounded-full border border-fg/10" />
+          <div className="absolute -right-24 -top-24 size-88 rounded-full border border-dashed border-fg/10" />
+        </div>
       }
       action={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 pr-14">
           {activeBuff && (
-            <span className="chip !min-h-7 bg-primary text-on-primary text-[13px] font-bold">
-              {activeBuff.kind === "xp" ? "1.5× XP active" : activeBuff.kind === "coin" ? "1.5× Coins active" : "Buff active"}
+            <span className="chip !min-h-7 bg-primary text-on-primary text-[12px] font-bold">
+              {activeBuff.kind === "xp" ? "1.5× XP" : activeBuff.kind === "coin" ? "1.5× Coins" : "Buff"}
             </span>
           )}
+          <div className="hidden sm:inline-flex rounded-full border border-border-strong/40 bg-surface/85 p-0.5 text-[12px]">
+            {(
+              [
+                ["focus", "Focus"],
+                ["short", "Break"],
+                ["long", "Long"],
+              ] as const
+            ).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => t.setKind(k)}
+                className={`rounded-full px-2.5 py-0.5 font-bold transition-colors duration-150 ${
+                  t.kind === k ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"
+                }`}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
           <CurvedCorner>
             <Link href="/timer" aria-label="Open focus page" className="grid size-8 place-items-center rounded-full bg-surface-inverse text-on-inverse transition-[transform,filter] duration-150 ease-out hover:brightness-90 active:scale-95">
               <ArrowUpRight size={16} weight="bold" />
@@ -163,33 +197,57 @@ export function FlowStation({ hidden }: { hidden: string[]; onPicker?: () => voi
       }
       className="h-full gap-1.5"
     >
-      <div className="flex h-full min-h-0 w-full flex-col justify-between gap-1.5">
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-around gap-2 sm:flex-row sm:justify-evenly">
-          {/* Left: Animated Hourglass + Start button */}
-          <div className="flex h-full min-h-0 flex-col items-center justify-center gap-2 flex-1 w-full">
-            <HourglassTimer
+      <div className="flex h-full min-h-0 w-full flex-col justify-between gap-2">
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 sm:flex-row sm:justify-start sm:gap-6 px-1">
+          {/* Left: Compact Orbital Chrono Dial */}
+          <div className="flex items-center justify-center shrink-0">
+            <OrbitalChronoDial
               pct={t.pct}
               rem={t.rem}
               running={t.running}
+              isBreak={t.kind !== "focus"}
               label={t.kind === "focus" ? "Focus" : t.kind === "short" ? "Break" : "Long break"}
             />
-            <button
-              className="btn btn-lime px-6 py-1.5 text-sm font-bold shadow-sm transition-[transform,filter] duration-150 ease-out hover:brightness-95 active:scale-95 shrink-0"
-              onClick={t.running ? t.pause : t.start}
-            >
-              {t.running ? <><Pause size={16} weight="fill" /> Pause</> : <><Play size={16} weight="fill" /> Start</>}
-            </button>
           </div>
 
-          {/* Right: Clean duration switcher + Chest + Next exam link */}
-          <div className="flex w-full max-w-[280px] flex-col items-center justify-center gap-2 shrink-0 min-w-0 sm:w-auto sm:max-w-[230px] sm:items-end">
-            <div className="inline-flex rounded-full border border-border-strong/50 bg-surface/85 p-0.5 shadow-2xs">
-              <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
-              <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
-              <button className={`min-h-9 sm:min-h-0 rounded-full px-3 py-1 text-[13px] font-bold transition-colors duration-150 ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
+          {/* Right: Structured, left-aligned control stack */}
+          <div className="flex w-full min-w-0 flex-1 flex-col items-center justify-center gap-2 sm:items-start">
+            {/* Primary transport */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                className="btn btn-lime !min-h-0 px-5 py-1.5 text-sm font-bold shadow-sm transition-[transform,filter] duration-150 ease-out hover:brightness-95 active:scale-95"
+                onClick={t.running ? t.pause : t.start}
+              >
+                {t.running ? <><Pause size={15} weight="fill" /> Pause</> : <><Play size={15} weight="fill" /> {t.kind === "focus" ? "Start Focus" : "Start Break"}</>}
+              </button>
+              <button
+                type="button"
+                onClick={t.reset}
+                className="rounded-full border border-border-strong/50 bg-surface/85 px-3.5 py-1.5 text-xs font-bold text-fg transition-colors hover:bg-surface"
+              >
+                Reset
+              </button>
+              {xpReward > 0 && (
+                <span className="rounded-full bg-primary/90 px-2.5 py-1 text-[11px] font-extrabold text-on-primary">
+                  +{xpReward} XP
+                </span>
+              )}
             </div>
-            {!hidden.includes("chest") && <ChestTile />}
-            {!hidden.includes("exam") && <ExamTile />}
+
+            {/* Duration Presets */}
+            <div className="inline-flex rounded-full border border-border-strong/40 bg-surface/85 p-0.5 shadow-2xs">
+              <button className={`min-h-8 sm:min-h-0 rounded-full px-3 py-1 text-[12px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 25 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(25, "focus")}>25m</button>
+              <button className={`min-h-8 sm:min-h-0 rounded-full px-3 py-1 text-[12px] font-bold transition-colors duration-150 ${t.kind === "focus" && t.mins.focus === 50 ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(50, "focus")}>50m</button>
+              <button className={`min-h-8 sm:min-h-0 rounded-full px-3 py-1 text-[12px] font-bold transition-colors duration-150 ${t.kind === "long" ? "bg-surface-inverse text-on-inverse" : "text-muted hover:text-fg"}`} onClick={() => preset(15, "long")}>15m</button>
+            </div>
+
+            {/* Chest & Exam chips */}
+            {(!hidden.includes("chest") || !hidden.includes("exam")) && (
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                {!hidden.includes("chest") && <ChestTile />}
+                {!hidden.includes("exam") && <ExamTile />}
+              </div>
+            )}
           </div>
         </div>
 
@@ -369,7 +427,10 @@ export function QuestsCard() {
 }
 
 export function VelocityCard() {
-  const logs = useLiveQuery(() => db.studyLogs.toArray(), [], []);
+  const d = new Date();
+  d.setDate(d.getDate() - 7);
+  const since = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const logs = useLiveQuery(() => db.studyLogs.where("date").aboveOrEqual(since).toArray(), [since], []);
   const s = useSettings();
   const raw = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => {
@@ -395,7 +456,7 @@ export function VelocityCard() {
       title="Study velocity"
       subtitle={allEmpty ? "No sessions yet · 7-day focus" : `Goal ${s.focusGoalMin}m / day`}
       action={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 pr-14">
           <TickBarProgress pct={s.focusGoalMin > 0 ? todayMin / s.focusGoalMin : 0} ticks={8} className="w-16" />
           <span className="font-display num text-base sm:text-lg font-bold text-[var(--domain-stats-fill)]">{(total / 60).toFixed(1)}h</span>
         </div>
@@ -429,103 +490,19 @@ export function VelocityCard() {
   );
 }
 
-function parseDurationSec(raw: string | number | undefined): number {
-  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
-  if (typeof raw === "string") {
-    const parts = raw.split(":").map(Number);
-    if (parts.every(Number.isFinite)) {
-      return parts.reduce((acc, v) => acc * 60 + v, 0) || 210;
-    }
-  }
-  return 210;
-}
-
-export function LoFiCard() {
-  const { vols, preset, stopAll } = useAmbient();
-  const yt = useYtMusic();
-
-  const ambientPlaying = CHANNELS.some((c) => vols[c.id] > 0);
-  const playing = ambientPlaying || yt.playing;
-  const activeIdx = Math.max(0, yt.tracks.findIndex((t) => t.id === yt.activeId));
-
-  const tracks = useMemo(
-    () =>
-      yt.tracks.length > 0
-        ? yt.tracks.map((t, i) => ({
-            title: t.title,
-            artist: t.artist || "StudyQuest Radio",
-            duration: parseDurationSec(t.duration),
-            artwork: i % 3,
-          }))
-        : [
-            { title: "Rain & Cafe", artist: "Ambient Mix", duration: 240, artwork: 0 },
-            { title: "Forest Focus", artist: "Ambient Mix", duration: 240, artwork: 1 },
-            { title: "Ocean Waves", artist: "Ambient Mix", duration: 240, artwork: 2 },
-          ],
-    [yt.tracks]
-  );
-
-  const handlePlayingChange = (next: boolean) => {
-    if (next) {
-      if (yt.tracks.length > 0 && !yt.playing) yt.toggle();
-      else if (!ambientPlaying) preset({ rain: 0.5, cafe: 0.3 });
-    } else {
-      if (yt.playing) yt.pause();
-      if (ambientPlaying) stopAll();
-    }
-  };
-
-  const handleTrackChange = (idx: number) => {
-    const t = yt.tracks[idx];
-    if (t) {
-      yt.play(t.id);
-    } else if (idx === 0) {
-      preset({ rain: 0.5, cafe: 0.3 });
-    } else if (idx === 1) {
-      preset({ forest: 0.6, wind: 0.25 });
-    } else {
-      preset({ ocean: 0.6 });
-    }
-  };
-
-  return (
-    <div className="relative h-full">
-      <NowPlaying
-        tracks={tracks}
-        defaultTrack={activeIdx}
-        autoPlay={false}
-        compact
-        controlledPlaying={playing}
-        accent="var(--primary)"
-        glassEffect
-        onPlayingChange={handlePlayingChange}
-        onTrackChange={handleTrackChange}
-        className="h-full border-[1.5px] border-line !rounded-[28px] !p-3.5"
-      />
-      <button
-        type="button"
-        className={`chip absolute right-3 top-3 z-20 !min-h-[34px] !px-2.5 text-[12px] ${yt.playing ? "bg-primary text-on-primary font-bold" : ""}`}
-        aria-pressed={yt.playing}
-        disabled={yt.tracks.length === 0}
-        onClick={yt.toggle}
-      >
-        <Headphones size={13} weight="bold" />
-        YT{yt.playing ? " on" : ""}
-      </button>
-    </div>
-  );
-}
-
 export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
-  const allNotes = useRows(notesRepo);
-  const notes = useMemo(
-    () => [...(allNotes ?? [])].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 10),
-    [allNotes]
+  const notes = useLiveQuery(
+    () => db.notes.orderBy("updatedAt").reverse().filter((n) => !n.deletedAt).limit(8).toArray(),
+    [],
+    []
   );
   const railRef = useRef<HTMLDivElement>(null);
-  const cards = useRows(flashcardsRepo) ?? [];
   const now = useSyncExternalStore(emptySubscribe, getClientNow, () => 0);
-  const dueCount = now > 0 ? cards.filter((c) => c.due <= now).length : 0;
+  const dueCount = useLiveQuery(
+    () => (now > 0 ? db.flashcards.where("due").belowOrEqual(now).filter((c) => !c.deletedAt).count() : Promise.resolve(0)),
+    [now],
+    0
+  );
 
   const scrollBy = (dir: -1 | 1) => {
     railRef.current?.scrollBy({ left: dir * 185, behavior: "smooth" });
@@ -596,15 +573,10 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
           className="flex flex-1 min-h-0 items-stretch gap-2.5 overflow-x-auto snap-x snap-mandatory no-scrollbar pb-1"
           aria-label="Recent notes carousel"
         >
-          {notes.map((n, idx) => (
-            <motion.div
+          {notes.map((n) => (
+            <div
               key={n.id}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, delay: Math.min(idx * 0.04, 0.2) }}
-              whileHover={{ y: -2 }}
-              whileTap={{ scale: 0.985 }}
-              className="flex min-w-[162px] max-w-[178px] shrink-0 snap-start flex-col justify-between rounded-[18px] border border-line bg-surface p-2.5 shadow-2xs transition-colors hover:border-border-strong"
+              className="flex min-w-[162px] max-w-[178px] shrink-0 snap-start flex-col justify-between rounded-[18px] border border-line bg-surface p-2.5 shadow-2xs transition-[transform,border-color] duration-150 hover:-translate-y-0.5 hover:border-border-strong motion-reduce:transform-none"
             >
               <div className="flex items-start justify-between gap-1.5">
                 <Link href={`/notes?id=${n.id}`} className="min-w-0 flex-1 group">
@@ -630,7 +602,7 @@ export function NotesDeck({ onPicker }: { onPicker?: () => void }) {
                   #{n.tags[0]}
                 </span>
               )}
-            </motion.div>
+            </div>
           ))}
         </div>
       )}
