@@ -29,7 +29,7 @@ function fmtClock(ms: number): string {
 }
 
 /**
- * Lightweight single-canvas Orbital Chrono Dial for Flow Station.
+ * Lightweight single-canvas Orbital Chrono Dial shared by Flow Station (/) and Focus Chamber (/timer).
  * Adapts to Light & Obsidian Dark themes and pauses rAF when not running.
  */
 export function OrbitalChronoDial({
@@ -38,12 +38,16 @@ export function OrbitalChronoDial({
   running,
   label,
   isBreak = false,
+  size = 128,
+  soundwave = false,
 }: {
   pct: number;
   rem: number;
   running: boolean;
   label: string;
   isBreak?: boolean;
+  size?: number;
+  soundwave?: boolean;
 }) {
   const s = useSettings();
   const isDark = resolveTheme(s.theme) === "obsidian";
@@ -57,7 +61,6 @@ export function OrbitalChronoDial({
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
-    const size = 128;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = size * dpr;
     canvas.height = size * dpr;
@@ -77,27 +80,47 @@ export function OrbitalChronoDial({
       const clampedPct = Math.max(0, Math.min(1, pct));
       const cx = size / 2;
       const cy = size / 2;
-      const R = 49;
+      const R = soundwave ? size * 0.36 : size * 0.383;
 
       // Breathing inner aura when running
       const pulse = running && !reducedMotion ? 0.5 + 0.5 * Math.sin(now * 0.003) : 0.25;
-      const aura = ctx.createRadialGradient(cx, cy, 14, cx, cy, 48);
+      const aura = ctx.createRadialGradient(cx, cy, R * 0.28, cx, cy, R * 0.96);
       aura.addColorStop(0, auraColor);
       aura.addColorStop(1, "transparent");
       ctx.save();
       ctx.globalAlpha = 0.45 + pulse * 0.45;
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+      ctx.arc(cx, cy, R * 0.96, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
+
+      // Optional outer radial soundwave ring (used on /timer Focus Chamber)
+      if (soundwave) {
+        const bars = 48;
+        const r0 = R + 11;
+        for (let i = 0; i < bars; i++) {
+          const a = -Math.PI / 2 + (i / bars) * Math.PI * 2;
+          const amp =
+            running && !reducedMotion
+              ? 2.5 + Math.abs(Math.sin(now * 0.0045 + i * 0.55) * Math.cos(now * 0.002 + i * 0.3)) * 7.5
+              : 2;
+          ctx.strokeStyle = i / bars <= clampedPct ? arcColor : theme.tick;
+          ctx.lineWidth = 2;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+          ctx.lineTo(cx + Math.cos(a) * (r0 + amp), cy + Math.sin(a) * (r0 + amp));
+          ctx.stroke();
+        }
+      }
 
       // 60 radial chrono ticks
       const ticks = 60;
       for (let i = 0; i < ticks; i++) {
         const a = -Math.PI / 2 + (i / ticks) * Math.PI * 2;
         const lit = i / ticks <= clampedPct;
-        const inner = i % 5 === 0 ? R - 6.5 : R - 4;
+        const inner = i % 5 === 0 ? R - 7 : R - 4.2;
         ctx.strokeStyle = lit ? arcColor : theme.tick;
         ctx.lineWidth = i % 5 === 0 ? 1.8 : 1.1;
         ctx.beginPath();
@@ -108,7 +131,7 @@ export function OrbitalChronoDial({
 
       // Outer base track
       ctx.strokeStyle = theme.track;
-      ctx.lineWidth = 5;
+      ctx.lineWidth = size >= 170 ? 6 : 5;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.arc(cx, cy, R + 5, 0, Math.PI * 2);
@@ -119,14 +142,14 @@ export function OrbitalChronoDial({
         const start = -Math.PI / 2;
         const end = start + clampedPct * Math.PI * 2;
         ctx.strokeStyle = arcColor;
-        ctx.lineWidth = 5;
+        ctx.lineWidth = size >= 170 ? 6 : 5;
         ctx.beginPath();
         ctx.arc(cx, cy, R + 5, start, end);
         ctx.stroke();
 
         ctx.fillStyle = arcColor;
         ctx.beginPath();
-        ctx.arc(cx + Math.cos(end) * (R + 5), cy + Math.sin(end) * (R + 5), 3.8, 0, Math.PI * 2);
+        ctx.arc(cx + Math.cos(end) * (R + 5), cy + Math.sin(end) * (R + 5), size >= 170 ? 4.4 : 3.8, 0, Math.PI * 2);
         ctx.fill();
       }
 
@@ -137,13 +160,18 @@ export function OrbitalChronoDial({
 
     rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);
-  }, [pct, running, isBreak, isDark]);
+  }, [pct, running, isBreak, isDark, size, soundwave]);
 
   return (
     <div className="relative grid shrink-0 place-items-center">
-      <canvas ref={canvasRef} className="block h-[128px] w-[128px]" aria-hidden />
+      <canvas
+        ref={canvasRef}
+        style={{ width: size, height: size }}
+        className="block"
+        aria-hidden
+      />
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="text-xl font-black tracking-tight text-fg tabular-nums leading-none">
+        <span className={`${size >= 170 ? "text-3xl" : "text-xl"} font-black tracking-tight text-fg tabular-nums leading-none`}>
           {fmtClock(rem)}
         </span>
         <span className="mt-1 text-[11px] font-bold text-muted">{label}</span>

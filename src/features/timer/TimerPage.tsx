@@ -14,11 +14,11 @@ import { db } from "@/core/db";
 import { useSettings } from "@/core/settings";
 import { StrobiFace, type StrobiPose } from "@/features/strobi/StrobiFace";
 import { strobiSay } from "@/features/strobi/toast";
-import { Illustration } from "@/components/illustrations/Illustration";
+
 import { fmtClock, todayKey } from "@/lib/utils";
 import { CHANNELS, useAmbient } from "@/lib/ambient";
 import { parseYtUrl, useYtMusic, ytThumb, type YtTrack } from "@/lib/ytMusic";
-import { RadialTimer } from "./RadialTimer";
+import { OrbitalChronoDial } from "@/features/home/OrbitalChronoDial";
 import { useTimer } from "./useTimer";
 import type { TimerKind } from "./store";
 
@@ -473,11 +473,24 @@ export function TimerPage() {
     <HeroCard
       tint="focus"
       hardShadow
-      title="Focus Timer"
+      title="Focus Chamber"
       subtitle={companionLine}
-      decorations={<Illustration name="horizon" tone="focus" className="pointer-events-none absolute inset-x-0 bottom-0 h-28 w-full opacity-50" />}
+      decorations={
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div
+            className="absolute -right-14 -top-14 size-72 rounded-full opacity-30"
+            style={{ background: "radial-gradient(circle, var(--primary) 0%, transparent 68%)" }}
+          />
+          <div
+            className="absolute -bottom-16 -left-12 size-64 rounded-full opacity-20"
+            style={{ background: "radial-gradient(circle, var(--domain-stats-accent, #1FD6C1) 0%, transparent 68%)" }}
+          />
+          <div className="absolute -right-10 -top-10 size-48 rounded-full border border-fg/10" />
+          <div className="absolute -right-20 -top-20 size-72 rounded-full border border-dashed border-fg/10" />
+        </div>
+      }
       action={
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 pr-1">
           <StrobiFace mood={companionMood} size={26} />
           <Segmented<TimerKind>
             value={t.kind}
@@ -493,11 +506,16 @@ export function TimerPage() {
       className="h-full"
     >
       <div className="flex h-full min-h-0 w-full flex-col items-center justify-between gap-2 py-1">
-        <div
-          style={{ containerType: "size" }}
-          className="flex min-h-36 flex-1 w-full items-center justify-center overflow-hidden"
-        >
-          <RadialTimer pct={t.pct} rem={t.rem} label={label} running={t.running} />
+        <div className="flex min-h-44 flex-1 w-full items-center justify-center">
+          <OrbitalChronoDial
+            size={188}
+            soundwave
+            pct={t.pct}
+            rem={t.rem}
+            running={t.running}
+            isBreak={t.kind !== "focus"}
+            label={label}
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-center gap-2 shrink-0">

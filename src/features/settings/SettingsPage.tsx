@@ -329,32 +329,54 @@ export function SettingsPage() {
             )}
 
             {tab === "look" && (
-              <div className="flex max-w-xl flex-col gap-4 py-2">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-xs font-bold text-muted mb-2 uppercase tracking-wide">Theme palette</p>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Theme">
-                    {THEMES.map((t) => (
-                      <button
-                        key={t.id}
-                        role="radio"
-                        aria-checked={s.theme === t.id}
-                        onClick={(e) => switchThemeWithRipple(t.id, e)}
-                        className={`flex min-h-11 items-center gap-2.5 rounded-full border-[1.5px] px-3.5 text-xs font-bold transition cursor-pointer ${
-                          s.theme === t.id ? "border-border-strong bg-primary text-on-primary shadow-xs" : "border-line bg-surface text-fg hover:border-border-strong"
-                        }`}
-                      >
-                        <span className="size-5 rounded-full border border-ink/40 shrink-0" style={{ background: t.bg }} />
-                        {t.label}
-                      </button>
-                    ))}
+              <div className="flex max-w-2xl flex-col gap-5 py-2">
+                <div>
+                  <p className="text-xs font-bold text-muted mb-2.5">Theme palette</p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3" role="radiogroup" aria-label="Theme">
+                    {THEMES.map((t) => {
+                      const active = s.theme === t.id;
+                      const isObsidian = t.id === "obsidian";
+                      return (
+                        <button
+                          key={t.id}
+                          role="radio"
+                          aria-checked={active}
+                          onClick={(e) => switchThemeWithRipple(t.id, e)}
+                          className={`group text-left rounded-[22px] border-[1.5px] p-3 transition-[border-color,transform] duration-150 hover:-translate-y-0.5 cursor-pointer ${
+                            active ? "border-border-strong ring-2 ring-primary/70 shadow-xs" : "border-line hover:border-border-strong"
+                          }`}
+                          style={{ background: t.bg, color: isObsidian ? "#F6F4EE" : "#12110F" }}
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-2">
+                            <span className="text-xs font-extrabold">{t.label}</span>
+                            {active && (
+                              <span className="rounded-full bg-primary px-2 py-0.5 text-[10px] font-extrabold text-on-primary">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          {/* Miniature StudyQuest UI Preview */}
+                          <div
+                            className="rounded-xl p-2 flex items-center gap-2 border"
+                            style={{
+                              background: isObsidian ? "#1B1E24" : "#FFFFFF",
+                              borderColor: isObsidian ? "rgba(255,255,255,0.12)" : "rgba(18,17,15,0.10)",
+                            }}
+                          >
+                            <span className="size-2.5 rounded-full bg-primary shrink-0" />
+                            <div className="flex-1 space-y-1">
+                              <div className="h-1.5 w-3/4 rounded-full opacity-25 bg-current" />
+                              <div className="h-1.5 w-1/2 rounded-full opacity-15 bg-current" />
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
-                  </div>
-                  <Illustration name="palette" tone="notes" className="hidden sm:block w-16 h-14 opacity-90" />
                 </div>
 
                 <div>
-                  <p className="text-xs font-bold text-muted mb-2 uppercase tracking-wide">Surface style</p>
+                  <p className="text-xs font-bold text-muted mb-2">Surface style</p>
                   <div className="flex flex-wrap items-center gap-3">
                     <Segmented<SurfaceStyle>
                       ariaLabel="Surface style"
@@ -373,8 +395,8 @@ export function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-3 rounded-2xl border border-line bg-soft/30 p-4">
-                  <p className="text-xs font-bold uppercase tracking-wide text-muted">Audio levels</p>
+                <div className="flex flex-col gap-3 rounded-[22px] border border-line bg-surface-2/60 p-4">
+                  <p className="text-xs font-bold text-muted">Audio deck</p>
                   <div className="flex items-center gap-4">
                     <span className="w-16 shrink-0 text-xs font-bold">Master</span>
                     <Slider
@@ -384,6 +406,7 @@ export function SettingsPage() {
                       value={s.masterVolume}
                       onChange={(e) => void updateSettings({ masterVolume: +e.target.value })}
                     />
+                    <span className="w-10 text-right text-xs font-bold tabular-nums text-muted">{Math.round(s.masterVolume * 100)}%</span>
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="w-16 shrink-0 text-xs font-bold">Effects</span>
@@ -394,6 +417,7 @@ export function SettingsPage() {
                       value={s.sfxVolume}
                       onChange={(e) => void updateSettings({ sfxVolume: +e.target.value })}
                     />
+                    <span className="w-10 text-right text-xs font-bold tabular-nums text-muted">{Math.round(s.sfxVolume * 100)}%</span>
                   </div>
                   <div className="flex items-center gap-4">
                     <span className="w-16 shrink-0 text-xs font-bold">Music</span>
@@ -404,6 +428,7 @@ export function SettingsPage() {
                       value={s.musicVolume}
                       onChange={(e) => void updateSettings({ musicVolume: +e.target.value })}
                     />
+                    <span className="w-10 text-right text-xs font-bold tabular-nums text-muted">{Math.round(s.musicVolume * 100)}%</span>
                   </div>
 
                   <div className="flex items-center justify-between pt-2 border-t border-line/40">

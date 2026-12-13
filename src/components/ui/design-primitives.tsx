@@ -169,13 +169,22 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("relative flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden p-4 text-center", className)}>
-      <BlobBackdrop preset={1} className="size-56 opacity-35 pointer-events-none" />
-      <div className="relative z-10 flex max-w-xs flex-col items-center gap-2">
+    <div className={cn("relative flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-hidden p-5 text-center", className)}>
+      {/* Studio Arcs spot backdrop */}
+      <div aria-hidden className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
+        <div className="size-64 rounded-full border border-dashed border-fg/10" />
+        <div className="absolute size-44 rounded-full border border-fg/10" />
+      </div>
+      <div className="relative z-10 flex max-w-xs flex-col items-center gap-2.5">
         {illustration ? (
-          <Illustration name={illustration} tone={tone} className="w-20 h-18" />
+          <div className="relative">
+            <Illustration name={illustration} tone={tone} className="size-20" />
+            <div className="absolute -bottom-1 -left-1 rounded-full border border-line bg-surface p-0.5 shadow-2xs">
+              <StrobiFace mood={mood} size={22} />
+            </div>
+          </div>
         ) : (
-          <StrobiFace mood={mood} size={52} />
+          <StrobiFace mood={mood} size={56} />
         )}
         <h3 className="font-display text-lg font-extrabold leading-tight text-fg">{title}</h3>
         {hint && <p className="text-xs text-muted leading-relaxed">{hint}</p>}

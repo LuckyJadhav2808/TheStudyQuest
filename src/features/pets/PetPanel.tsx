@@ -40,10 +40,23 @@ export function PetPanel({ pet, compact = false }: { pet: Pet; compact?: boolean
   const nap = () => void petsRepo.update(pet.id, { energy: 100, hunger: clamp(pet.hunger - 8, 0, 100), lastTick: Date.now() });
   const evolve = async () => { await petsRepo.update(pet.id, { stage: pet.stage + 1, happiness: 100 }); strobiSay(`${pet.name} evolved into a ${STAGES[pet.stage + 1]}!`, "levelup"); };
   const prog = progressFor(pet, g);
+  const evoPct =
+    pet.stage >= 4
+      ? 1
+      : prog.reduce((acc, row) => acc + (row.need > 0 ? Math.min(1, row.have / row.need) : 1), 0) /
+        Math.max(1, prog.length);
   return (
     <div className="flex min-h-0 flex-col gap-3">
-      <div className="flex items-center gap-4">
-        <PetSprite species={pet.species} stage={pet.stage} accessory={pet.accessory} size={compact ? 96 : 150} sleepy={moodOf(pet) === "sleepy"} />
+      <div className="flex flex-col sm:flex-row items-center gap-4">
+        <PetSprite
+          species={pet.species}
+          stage={pet.stage}
+          accessory={pet.accessory}
+          size={compact ? 104 : 164}
+          sleepy={moodOf(pet) === "sleepy"}
+          interactive
+          progress={evoPct}
+        />
         <div className="min-w-0 flex-1 space-y-2">
           <p className="font-display text-2xl leading-none">{pet.name}</p><p className="text-xs font-bold text-muted">{STAGES[pet.stage]} · {pet.feedings} feedings</p>
           {([["Hunger", pet.hunger, "var(--domain-quests-fill)"], ["Happiness", pet.happiness, "var(--primary)"], ["Energy", pet.energy, "var(--domain-stats-fill)"]] as const).map(([l, v, c]) => <div key={l}><div className="flex justify-between text-[11px] font-bold"><span>{l}</span><span className="num">{Math.round(v)}</span></div><ProgressBar pct={v / 100} color={c} className="!h-2.5" /></div>)}

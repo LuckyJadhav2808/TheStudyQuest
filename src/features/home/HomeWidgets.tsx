@@ -14,6 +14,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Empty, IconBadge, ProgressBar, Segmented } from "@/components/ui/misc";
 import { TickBarProgress } from "@/components/ui/StudyVisuals";
 import { OrbitalChronoDial } from "./OrbitalChronoDial";
+import { VelocitySparkCanvas } from "./VelocitySparkCanvas";
 import { StrobiFace } from "@/features/strobi/StrobiFace";
 import { db } from "@/core/db";
 import { emit } from "@/core/events";
@@ -376,16 +377,28 @@ export function QuestsCard() {
                         <Check size={12} weight="bold" className="opacity-0 group-hover:opacity-100 text-primary-text transition-opacity" />
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-bold text-fg leading-snug">{t.title}</p>
-                        <p className="truncate text-[12px] text-muted">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="size-2 shrink-0 rounded-full"
+                            style={{ background: CARD_FILL[t.priority] ?? "var(--domain-quests-fill)" }}
+                          />
+                          <p className="truncate text-[13px] font-bold text-fg leading-snug">{t.title}</p>
+                        </div>
+                        <p className="truncate pl-4 text-[11px] text-muted">
                           {t.status === "doing" ? "In progress" : t.priority.charAt(0).toUpperCase() + t.priority.slice(1)}
                           {t.due ? ` · ${format(parseISO(t.due), "d MMM")}` : ` · ${Math.round(pct * 100)}%`}
                         </p>
                       </div>
-                      <span
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ background: CARD_FILL[t.priority] ?? "var(--domain-quests-fill)" }}
-                      />
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {t.tags[0] && (
+                          <span className="hidden sm:inline-flex rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-semibold text-muted">
+                            #{t.tags[0]}
+                          </span>
+                        )}
+                        <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-extrabold text-on-primary">
+                          +{t.priority === "high" ? 35 : t.priority === "medium" ? 25 : 15} XP
+                        </span>
+                      </div>
                     </button>
                   );
                 })
@@ -427,6 +440,7 @@ export function QuestsCard() {
 }
 
 export function VelocityCard() {
+  const [hoverIdx, setHoverIdx] = useState(-1);
   const d = new Date();
   d.setDate(d.getDate() - 7);
   const since = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -434,27 +448,33 @@ export function VelocityCard() {
   const s = useSettings();
   const raw = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => {
-      const d = subDays(new Date(), 6 - i);
-      const k = todayKey(d);
+      const dt = subDays(new Date(), 6 - i);
+      const k = todayKey(dt);
       const min = (logs ?? []).filter((l) => l.date === k && !l.deletedAt).reduce((a, l) => a + l.minutes, 0);
       return {
-        day: format(d, "EEE"),
+        day: format(dt, "EEE"),
         min,
         isToday: i === 6,
       };
     });
   }, [logs]);
 
-  const total = raw.reduce((a, d) => a + d.min, 0);
+  const total = raw.reduce((a, row) => a + row.min, 0);
   const allEmpty = total === 0;
-  const maxMin = Math.max(s.focusGoalMin, ...raw.map((d) => d.min), 1);
   const todayMin = raw[6]?.min ?? 0;
-  const chartSummary = `7-day focus: ${raw.map((d) => `${d.day} ${d.min}m`).join(", ")}. Total ${(total / 60).toFixed(1)} hours.`;
+  const hovered = hoverIdx >= 0 ? raw[hoverIdx] : null;
+  const chartSummary = `7-day focus: ${raw.map((row) => `${row.day} ${row.min}m`).join(", ")}. Total ${(total / 60).toFixed(1)} hours.`;
 
   return (
     <BentoCard
       title="Study velocity"
-      subtitle={allEmpty ? "No sessions yet · 7-day focus" : `Goal ${s.focusGoalMin}m / day`}
+      subtitle={
+        hovered
+          ? `${hovered.day} · ${hovered.min}m focused (goal ${s.focusGoalMin}m)`
+          : allEmpty
+            ? "No sessions yet · 7-day focus"
+            : `Goal ${s.focusGoalMin}m/day · ${Math.round(total / 7)}m avg`
+      }
       action={
         <div className="flex items-center gap-2 pr-14">
           <TickBarProgress pct={s.focusGoalMin > 0 ? todayMin / s.focusGoalMin : 0} ticks={8} className="w-16" />
@@ -463,28 +483,14 @@ export function VelocityCard() {
       }
       className="h-full gap-2"
     >
-      <div role="img" aria-label={chartSummary} className="grid flex-1 min-h-0 grid-cols-7 items-end gap-2 pt-1">
-        {raw.map((d) => {
-          const pct = allEmpty ? 12 : Math.max(10, Math.min(100, Math.round((d.min / maxMin) * 100)));
-          const barColor = allEmpty
-            ? "color-mix(in srgb, var(--fg) 14%, transparent)"
-            : d.isToday
-              ? "var(--primary)"
-              : d.min > 0
-                ? "var(--domain-stats-fill)"
-                : "color-mix(in srgb, var(--fg) 14%, transparent)";
-          return (
-            <div key={d.day} title={`${d.day}: ${d.min} min`} className="flex h-full flex-col items-center justify-end gap-1.5">
-              <div className="relative flex w-full flex-1 items-end overflow-hidden rounded-full bg-soft/80 p-0.5">
-                <div
-                  className="w-full rounded-full transition-[height,background-color] duration-300"
-                  style={{ height: `${pct}%`, background: barColor }}
-                />
-              </div>
-              <span className={`text-[11px] font-bold ${d.isToday ? "text-fg" : "text-muted"}`}>{d.day}</span>
-            </div>
-          );
-        })}
+      <div className="flex-1 min-h-0 pt-1">
+        <VelocitySparkCanvas
+          days={raw}
+          goalMin={s.focusGoalMin}
+          hoverIdx={hoverIdx}
+          onHoverIdx={setHoverIdx}
+          ariaLabel={chartSummary}
+        />
       </div>
     </BentoCard>
   );

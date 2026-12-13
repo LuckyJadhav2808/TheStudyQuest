@@ -67,6 +67,16 @@ export function PetsPage() {
       tint="play"
       hardShadow
       title={cur ? "Habitat" : undefined}
+      decorations={
+        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+          <div
+            className="absolute -right-12 -top-12 size-64 rounded-full opacity-25"
+            style={{ background: "radial-gradient(circle, var(--domain-play-fill, #1FD6C1) 0%, transparent 68%)" }}
+          />
+          <div className="absolute -right-10 -top-10 size-48 rounded-full border border-fg/10" />
+          <div className="absolute -right-20 -top-20 size-72 rounded-full border border-dashed border-fg/10" />
+        </div>
+      }
       action={cur && !cur.active ? <button className="btn btn-sm !min-h-[44px] sm:!min-h-9 text-[13px]" onClick={async () => { for (const p of pets) await petsRepo.update(p.id, { active: p.id === cur.id }); }}>Make companion</button> : undefined}
       scrollable
       className="h-full"
