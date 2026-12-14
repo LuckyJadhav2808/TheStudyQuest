@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/ui/modal";
+import { testOllamaConnection } from "@/lib/localAi";
 import { loadLlmRouterConfig, saveLlmRouterConfig } from "@/lib/llm-router";
 import { getPuterStatus, PUTER_MODELS, signInPuter, type PuterStatus } from "@/lib/puterAi";
 import type { ByokProvider, LlmRouterConfig } from "@/types/tutor";
@@ -23,11 +24,13 @@ export function ByokSettingsModal({
 }) {
   const [cfg, setCfg] = useState<LlmRouterConfig>(() => loadLlmRouterConfig());
   const [puterStatus, setPuterStatus] = useState<PuterStatus>({ signedIn: false });
+  const [ollamaInfo, setOllamaInfo] = useState<{ ok: boolean; models: string[]; error?: string }>({ ok: false, models: [] });
 
   useEffect(() => {
     if (!open) return;
     void getPuterStatus().then(setPuterStatus);
-  }, [open]);
+    void testOllamaConnection(cfg.ollamaUrl).then(setOllamaInfo);
+  }, [open, cfg.ollamaUrl]);
 
   const save = () => {
     saveLlmRouterConfig(cfg);
@@ -48,14 +51,32 @@ export function ByokSettingsModal({
           <option key={p.id} value={p.id}>{p.label}</option>
         ))}
       </select>
-      <input
-        value={cfg[slotKey].model}
-        onChange={(e) =>
-          setCfg({ ...cfg, [slotKey]: { ...cfg[slotKey], model: e.target.value } })
-        }
-        placeholder="Model ID"
-        className="rounded-full border border-line bg-surface px-3 py-1.5 font-mono text-xs text-fg"
-      />
+      {cfg[slotKey].provider === "ollama" && ollamaInfo.models.length > 0 ? (
+        <select
+          value={cfg[slotKey].model}
+          onChange={(e) =>
+            setCfg({ ...cfg, [slotKey]: { ...cfg[slotKey], model: e.target.value } })
+          }
+          aria-label={`${label} Ollama model`}
+          className="rounded-full border border-line bg-surface px-3 py-1.5 font-mono text-xs text-fg"
+        >
+          {ollamaInfo.models.map((m) => (
+            <option key={m} value={m}>{m}</option>
+          ))}
+          {!ollamaInfo.models.includes(cfg[slotKey].model) && cfg[slotKey].model && (
+            <option value={cfg[slotKey].model}>{cfg[slotKey].model}</option>
+          )}
+        </select>
+      ) : (
+        <input
+          value={cfg[slotKey].model}
+          onChange={(e) =>
+            setCfg({ ...cfg, [slotKey]: { ...cfg[slotKey], model: e.target.value } })
+          }
+          placeholder="Model ID"
+          className="rounded-full border border-line bg-surface px-3 py-1.5 font-mono text-xs text-fg"
+        />
+      )}
     </div>
   );
 
@@ -122,14 +143,28 @@ export function ByokSettingsModal({
               className="mt-1 w-full rounded-full border border-line bg-surface px-3 py-1.5 font-mono text-xs"
             />
           </label>
-          <label className="text-xs font-bold text-fg">
-            Ollama URL
-            <input
-              value={cfg.ollamaUrl}
-              onChange={(e) => setCfg({ ...cfg, ollamaUrl: e.target.value })}
-              className="mt-1 w-full rounded-full border border-line bg-surface px-3 py-1.5 font-mono text-xs"
-            />
-          </label>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-xs font-bold text-fg">
+              <span>Ollama URL</span>
+              <span className={`text-[11px] font-bold ${ollamaInfo.ok ? "text-[var(--success-text)]" : "text-muted"}`}>
+                {ollamaInfo.ok ? `Connected · ${ollamaInfo.models.length} local models` : (ollamaInfo.error || "Offline")}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                value={cfg.ollamaUrl}
+                onChange={(e) => setCfg({ ...cfg, ollamaUrl: e.target.value })}
+                className="min-w-0 flex-1 rounded-full border border-line bg-surface px-3 py-1.5 font-mono text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => void testOllamaConnection(cfg.ollamaUrl).then(setOllamaInfo)}
+                className="btn btn-sm bg-surface text-xs shrink-0"
+              >
+                Test
+              </button>
+            </div>
+          </div>
         </div>
 
         <button type="button" onClick={save} className="btn btn-lime w-full">

@@ -30,6 +30,7 @@ import { strobiSay } from "@/features/strobi/toast";
 import { buildRevisionMarkdown, exportAnkiTsv, exportRevisionMarkdownFile } from "@/lib/exporters";
 import { ingestFileToChunks, parseTextToChunks } from "@/lib/ingestion/parser";
 import { retrieveWorkspaceContext } from "@/lib/ingestion/retriever";
+import { computeRemoteEmbedding } from "@/lib/llm-router";
 import { MarkdownView } from "@/lib/MarkdownView";
 import {
   buildConceptGraphFromChunks,
@@ -352,6 +353,23 @@ export function TutorWorkspace() {
       setNodes(gNodes);
       setEdges(gEdges);
       strobiSay(`Added ${names.join(", ")}`, "tip");
+
+      // Non-blocking background pass to compute semantic embeddings (e.g. Ollama nomic-embed-text)
+      void (async () => {
+        const targets = merged.filter((c) => !c.embedding?.length).slice(0, 24);
+        if (targets.length === 0) return;
+        const firstVec = await computeRemoteEmbedding(targets[0].content);
+        if (!firstVec) return; // Skip remaining if embedding endpoint is offline
+        const updated: KnowledgeChunk[] = [{ ...targets[0], embedding: firstVec }];
+        for (const chunk of targets.slice(1)) {
+          const vec = await computeRemoteEmbedding(chunk.content);
+          if (!vec) break;
+          updated.push({ ...chunk, embedding: vec });
+        }
+        await tutorStore.addChunks(updated);
+        const byId = new Map(updated.map((u) => [u.id, u]));
+        setChunks((prev) => prev.map((c) => byId.get(c.id) ?? c));
+      })();
     } catch (e) {
       strobiSay(e instanceof Error ? e.message : "Failed to parse file", "error");
     } finally {

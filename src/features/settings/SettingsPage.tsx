@@ -15,12 +15,13 @@ import { useUI } from "@/components/shell/ui-store";
 import { DEFAULT_FLAGS, useFlags, type FlagName } from "@/core/flags";
 import { updateSettings, useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
-import type { AiProvider, LocalAiTier, SurfaceStyle, ThemeName } from "@/core/types";
+import type { AiProvider, SurfaceStyle, ThemeName } from "@/core/types";
 import { strobiSay } from "@/features/strobi/toast";
 import { playSfx } from "@/lib/audio";
 import { switchSurfaceWithRipple, switchThemeWithRipple } from "@/lib/themeRipple";
 import { clearSyncSession, fetchCloudSession, syncWithCloud, type CloudUser } from "@/lib/cloudSync";
-import { hasWebGpuSupport, isLocalAiLoaded, preloadLocalAi, unloadLocalAi, verifyLocalAiCache } from "@/lib/localAi";
+import { testOllamaConnection } from "@/lib/localAi";
+import { loadLlmRouterConfig, saveLlmRouterConfig } from "@/lib/llm-router";
 import { getPuterStatus, PUTER_MODELS, signInPuter, signOutPuter, type PuterStatus } from "@/lib/puterAi";
 import { startDesktopTour } from "@/lib/tour";
 import { SeededAvatar } from "@/components/illustrations/SeededAvatar";
@@ -54,31 +55,31 @@ export function SettingsPage() {
   const [cloudUser, setCloudUser] = useState<CloudUser | null>(null);
   const [cloudConfigured, setCloudConfigured] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [cacheMap, setCacheMap] = useState<Record<LocalAiTier, { cached: boolean; mb: number; fileCount: number }>>({
-    compact: { cached: false, mb: 0, fileCount: 0 },
-    high: { cached: false, mb: 0, fileCount: 0 },
+  const [ollamaUrl, setOllamaUrl] = useState(() => loadLlmRouterConfig().ollamaUrl || "http://localhost:11434");
+  const [ollamaModel, setOllamaModel] = useState(() => {
+    const cfg = loadLlmRouterConfig();
+    return cfg.strong.provider === "ollama" && cfg.strong.model ? cfg.strong.model : "qwen2.5:1.5b";
   });
-  const [ramLoaded, setRamLoaded] = useState<{ loaded: boolean; tier: LocalAiTier | null }>({ loaded: false, tier: null });
-  const [webgpuReady] = useState(() => (typeof navigator !== "undefined" ? hasWebGpuSupport() : false));
-  const [dlBusy, setDlBusy] = useState(false);
-  const [dlPct, setDlPct] = useState(0);
-  const [dlStatus, setDlStatus] = useState("");
+  const [ollamaStatus, setOllamaStatus] = useState<{ checked: boolean; ok: boolean; models: string[]; error?: string }>({
+    checked: false,
+    ok: false,
+    models: [],
+  });
+  const [ollamaBusy, setOllamaBusy] = useState(false);
   const [puterStatus, setPuterStatus] = useState<PuterStatus>({ signedIn: false });
   const [puterBusy, setPuterBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
-  const refreshAiStatus = async () => {
-    const [c, h] = await Promise.all([verifyLocalAiCache("compact"), verifyLocalAiCache("high")]);
-    setCacheMap({
-      compact: { cached: c.cached, mb: c.mb, fileCount: c.fileCount },
-      high: { cached: h.cached, mb: h.mb, fileCount: h.fileCount },
-    });
-    setRamLoaded(isLocalAiLoaded());
+  const checkOllama = async (url = ollamaUrl) => {
+    setOllamaBusy(true);
+    const res = await testOllamaConnection(url);
+    setOllamaStatus({ checked: true, ...res });
+    setOllamaBusy(false);
+    return res;
   };
 
   useEffect(() => {
     void navigator.storage?.estimate?.().then((e) => setUsage({ used: e.usage ?? 0, quota: e.quota ?? 1 }));
-    void refreshAiStatus();
     void fetchCloudSession().then((r) => {
       setCloudConfigured(r.configured);
       setCloudUser(r.user);
@@ -445,11 +446,8 @@ export function SettingsPage() {
             )}
 
             {tab === "ai" && (() => {
-              const tier: LocalAiTier = s.localAiTier ?? "compact";
               const aiProvider: AiProvider = s.aiProvider ?? "local";
               const puterModel = s.puterModel ?? "gpt-4o-mini";
-              const tierCache = cacheMap[tier];
-              const isHigh = tier === "high";
               return (
                 <div className="flex max-w-xl flex-col gap-4 py-2">
                   <div className="tile flex flex-col gap-3 p-4">
@@ -457,7 +455,7 @@ export function SettingsPage() {
                       <div>
                         <p className="text-xs font-extrabold">AI Engine</p>
                         <p className="text-[11px] text-muted">
-                          Use Cloud AI (Puter · Free, zero local RAM) when online, with On-Device Local AI as automatic offline fallback.
+                          Use Cloud AI (Puter · Free) when online, or Native Ollama running locally on your machine.
                         </p>
                       </div>
                       <Segmented<AiProvider>
@@ -566,143 +564,74 @@ export function SettingsPage() {
                     <Illustration name="sparkles-ai" tone="notes" className="w-12 h-10 shrink-0" />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-extrabold">On-Device Transformer AI</p>
+                        <p className="text-sm font-extrabold">Native Ollama (Local Offline AI)</p>
                         <span
                           className={`pill text-[11px] font-extrabold ${
-                            tierCache.cached
+                            ollamaStatus.ok
                               ? "bg-[var(--success-tint)] text-[var(--success-text)]"
-                              : "bg-[var(--warning-tint)] text-[var(--warning-text)]"
+                              : "bg-surface/80 text-muted"
                           }`}
                         >
-                          {tierCache.cached ? `Cached (${tierCache.mb} MB)` : "Not Downloaded Yet"}
-                        </span>
-                        <span className="pill bg-surface/80 text-[11px] font-bold text-muted">
-                          {isHigh ? (webgpuReady ? "WebGPU Ready" : "WASM CPU Fallback") : "WASM Fast"}
+                          {ollamaStatus.checked ? (ollamaStatus.ok ? `Connected (${ollamaStatus.models.length} models)` : "Offline") : "Not tested"}
                         </span>
                       </div>
                       <p className="text-xs text-muted mt-1">
-                        {isHigh ? (
-                          <>
-                            Running <code className="font-mono">Gemma-3-270M</code> (~250 MB download, 100+ tok/s on WebGPU). Automatically falls back to <code className="font-mono">SmolLM2-135M</code> on CPU-only devices for fast responses. Auto-unloads after 90s idle or 45s in background.
-                          </>
-                        ) : (
-                          <>
-                            Running <code className="font-mono">SmolLM2-135M-Instruct</code> (~140 MB, ~350 MB RAM). Clean Markdown short notes and summaries on any phone or CPU.
-                          </>
-                        )}
+                        Runs <code className="font-mono">{ollamaModel}</code> natively via Ollama (<code className="font-mono">{ollamaUrl}</code>) with zero browser tab RAM bloat.
                       </p>
                     </div>
                   </div>
 
                   <div className="tile flex flex-col gap-3 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-extrabold">Local Model Tier</p>
-                        <p className="text-[11px] text-muted">Switch between ultra-light CPU/WASM speed and fast WebGPU short notes &amp; diagrams.</p>
-                      </div>
-                      <Segmented<LocalAiTier>
-                        value={tier}
-                        className="flex-wrap justify-center rounded-2xl sm:flex-nowrap sm:rounded-full"
-                        onChange={(next) => {
-                          if (next === tier || dlBusy) return;
-                          unloadLocalAi();
-                          setRamLoaded({ loaded: false, tier: null });
-                          setDlPct(0);
-                          setDlStatus("");
-                          void updateSettings({ localAiTier: next });
-                          void refreshAiStatus();
-                        }}
-                        options={[
-                          { value: "compact", label: "Compact · SmolLM2 (~140 MB)" },
-                          { value: "high", label: "High · Gemma-3-270M (~250 MB)" },
-                        ]}
-                      />
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="space-y-1 text-xs font-bold">
+                        <span>Ollama URL</span>
+                        <input
+                          value={ollamaUrl}
+                          onChange={(e) => setOllamaUrl(e.target.value)}
+                          placeholder="http://localhost:11434"
+                          className="input font-mono text-xs"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs font-bold">
+                        <span>Model ID</span>
+                        <input
+                          value={ollamaModel}
+                          onChange={(e) => setOllamaModel(e.target.value)}
+                          placeholder="qwen2.5:1.5b"
+                          className="input font-mono text-xs"
+                        />
+                      </label>
                     </div>
-                  </div>
-
-                  <div className="tile flex flex-col gap-3 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-extrabold">Offline Cache &amp; Memory</p>
-                        <p className="text-[11px] text-muted">
-                          {ramLoaded.loaded
-                            ? `Active in Worker RAM (${ramLoaded.tier === "high" ? "Gemma-3-270M" : "SmolLM2-135M"})`
-                            : "Unloaded · 0 MB active RAM"}
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {ramLoaded.loaded && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              unloadLocalAi();
-                              setRamLoaded({ loaded: false, tier: null });
-                              strobiSay("Unloaded local AI worker from RAM.", "tip");
-                            }}
-                            className="btn btn-sm text-xs"
-                          >
-                            Unload from RAM
-                          </button>
-                        )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] text-muted">
+                        {ollamaStatus.ok && ollamaStatus.models.length > 0
+                          ? `Installed: ${ollamaStatus.models.join(", ")}`
+                          : ollamaStatus.error || "Run: ollama pull qwen2.5:1.5b"}
+                      </span>
+                      <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          disabled={dlBusy}
+                          disabled={ollamaBusy}
                           onClick={async () => {
-                            setDlBusy(true);
-                            if (tierCache.cached) {
-                              setDlStatus("Checking offline cache…");
-                              const info = await verifyLocalAiCache(tier);
-                              if (info.cached) {
-                                setDlPct(100);
-                                setDlStatus(`Cached offline (${info.fileCount} files, ${info.mb} MB)`);
-                                await refreshAiStatus();
-                                strobiSay(`Verified ${tier} offline cache (${info.mb} MB ready).`, "tip");
-                                setDlBusy(false);
-                                return;
-                              }
-                            }
-                            setDlPct(1);
-                            setDlStatus(`Starting ${isHigh ? "Gemma-3-270M" : "SmolLM2-135M"} worker…`);
-                            try {
-                              const res = await preloadLocalAi((pct, status) => {
-                                setDlPct(pct);
-                                if (status) setDlStatus(status);
-                              }, tier);
-                              setDlPct(100);
-                              const fellBack = tier === "high" && res.tier === "compact";
-                              setDlStatus(
-                                fellBack
-                                  ? "WebGPU unavailable — SmolLM2-135M (Compact) ready offline"
-                                  : `${isHigh ? "Gemma-3-270M" : "SmolLM2-135M"} ready offline`
-                              );
-                              await refreshAiStatus();
-                              strobiSay(
-                                fellBack
-                                  ? "WebGPU unavailable on this device — cached Compact (SmolLM2-135M) offline instead."
-                                  : `${isHigh ? "High" : "Compact"} local AI cached and ready offline!`,
-                                "tip"
-                              );
-                            } catch (err) {
-                              setDlStatus("");
-                              strobiSay(err instanceof Error ? err.message : "Could not download local AI model.", "error");
-                            }
-                            setDlBusy(false);
+                            const cfg = loadLlmRouterConfig();
+                            saveLlmRouterConfig({
+                              ...cfg,
+                              ollamaUrl: ollamaUrl.trim() || "http://localhost:11434",
+                              strong: { provider: "ollama", model: ollamaModel.trim() || "qwen2.5:1.5b" },
+                              fast: { provider: "ollama", model: ollamaModel.trim() || "qwen2.5:1.5b" },
+                            });
+                            const res = await checkOllama(ollamaUrl);
+                            strobiSay(
+                              res.ok ? `Ollama connected (${res.models.length} models)` : `Could not reach Ollama: ${res.error ?? "offline"}`,
+                              res.ok ? "tip" : "error"
+                            );
                           }}
                           className="btn btn-lime btn-sm"
                         >
-                          {dlBusy ? `Downloading… ${dlPct}%` : tierCache.cached ? "Verify Cache" : isHigh ? "Download High Model (~250 MB)" : "Download Compact (~140 MB)"}
+                          {ollamaBusy ? "Testing…" : "Save & Test Ollama"}
                         </button>
                       </div>
                     </div>
-                    {(dlBusy || dlPct > 0) && (
-                      <div className="space-y-1">
-                        <div className="flex justify-between text-[11px] font-bold text-muted">
-                          <span>{dlBusy ? (dlStatus || `Downloading local AI… ${dlPct}%`) : (dlStatus || "Model ready")}</span>
-                          <span className="num">{dlPct}%</span>
-                        </div>
-                        <ProgressBar pct={Math.max(0.02, dlPct / 100)} />
-                      </div>
-                    )}
                   </div>
                 </div>
               );

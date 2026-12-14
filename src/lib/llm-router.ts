@@ -123,6 +123,42 @@ export function extractJsonBlock<T>(text: string): T | null {
   }
 }
 
+async function readOllamaNdjson(
+  res: Response,
+  onToken: (partial: string) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let full = "";
+  while (true) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = JSON.parse(trimmed) as { message?: { content?: string }; done?: boolean };
+        const chunk = parsed.message?.content;
+        if (chunk) {
+          full += chunk;
+          onToken(full);
+        }
+        if (parsed.done) return full;
+      } catch {
+        /* ignore partial NDJSON lines */
+      }
+    }
+  }
+  return full;
+}
+
 async function readOpenAiSse(
   res: Response,
   onToken: (partial: string) => void,
@@ -307,15 +343,18 @@ async function callProvider(
     return out;
   }
 
-  // Ollama local server
+  // Ollama local server (supports NDJSON streaming, num_ctx=4096, and 5m keep_alive)
   const base = (cfg.ollamaUrl || "http://localhost:11434").replace(/\/+$/, "");
+  const wantsStream = Boolean(onToken && !jsonMode);
   const res = await fetch(`${base}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     signal,
     body: JSON.stringify({
-      model: slot.model || "llama3.2",
-      stream: false,
+      model: slot.model || "qwen2.5:1.5b",
+      stream: wantsStream,
+      keep_alive: "5m",
+      options: { num_ctx: 4096, temperature: 0.3 },
       ...(jsonMode ? { format: "json" } : {}),
       messages: [
         { role: "system", content: system },
@@ -324,6 +363,9 @@ async function callProvider(
     }),
   });
   if (!res.ok) throw new HttpStatusError(res.status, `Ollama HTTP ${res.status}`);
+  if (wantsStream) {
+    return readOllamaNdjson(res, onToken!, signal);
+  }
   const data = (await res.json()) as { message?: { content?: string } };
   const out = data.message?.content ?? "";
   onToken?.(out);

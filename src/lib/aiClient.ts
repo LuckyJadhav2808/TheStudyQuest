@@ -1,7 +1,7 @@
 "use client";
 import { db } from "@/core/db";
 import { getCachedAiProvider, getCachedPuterModel } from "@/core/settings";
-import { runLocalAi, type LocalAiMode } from "@/lib/localAi";
+import { runLocalAi, testOllamaConnection, type LocalAiMode } from "@/lib/localAi";
 import { getPuterStatus, streamPuterChat } from "@/lib/puterAi";
 import { extractTopics, generateLocalStudyQuestion } from "@/lib/localNlp";
 import { solveNaturalMathPrompt } from "@/lib/mathSolver";
@@ -75,6 +75,30 @@ async function buildTransformerReply(
   const mode = pickMode(clean, system);
 
   const { provider, model } = await resolveCloudProvider();
+  // When user prefers Local Ollama first, check if Ollama is reachable before cloud fallbacks
+  if (provider === "local") {
+    const check = await testOllamaConnection();
+    if (check.ok) {
+      try {
+        const out = await runLocalAi(
+          contextBlock ? `Question: ${clean}${contextBlock}` : clean,
+          mode,
+          onProgress
+        );
+        if (out.trim()) {
+          const refs = noteHits.length
+            ? `\n\n**From your notes:** ${noteHits.map((h) => `[${h.title}](#peek-note-${h.noteId})`).join(", ")}`
+            : wiki
+              ? `\n\n**Reference:** [${wiki.title}](${wiki.url})`
+              : "";
+          return `${out}${refs}`;
+        }
+      } catch {
+        /* fall through to cloud/local fallback */
+      }
+    }
+  }
+
   if (provider === "puter" && typeof navigator !== "undefined" && navigator.onLine) {
     try {
       const status = await getPuterStatus();
@@ -155,7 +179,7 @@ async function buildTransformerReply(
     const topicLine = topics.length ? `\n\n**Key concepts:** ${topics.map((t) => `\`${t}\``).join(", ")}` : "";
     return `${out}${refs}${topicLine}`;
   } catch (err) {
-    console.warn("[StudyQuest AI] Local transformer failed:", err);
+    console.warn("[StudyQuest AI] Native Ollama / local fallback failed:", err);
     if (noteHits.length) {
       const lines = noteHits.map((h) => `**From _${h.title}_:** ${h.excerpt}`).join("\n\n");
       return `Here is what your notes say in plain terms:\n\n${lines}`;
