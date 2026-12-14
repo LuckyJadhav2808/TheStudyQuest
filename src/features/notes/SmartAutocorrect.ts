@@ -1,4 +1,4 @@
-import { Extension, InputRule, textInputRule } from "@tiptap/core";
+import { Extension, InputRule } from "@tiptap/core";
 import { getCachedSpellchecker, suggestBestAutoFix } from "@/lib/spellcheck";
 
 const SYMBOL_RULES: Array<[RegExp, string]> = [
@@ -38,17 +38,45 @@ const TYPO_PAIRS: Array<[string, string]> = [
   ["tommorow", "tomorrow"],
 ];
 
-function wordTypoRule(wrong: string, right: string) {
+export interface AutoFixEvent {
+  from: number;
+  to: number;
+  original: string;
+  replacement: string;
+}
+
+export interface SmartAutocorrectOptions {
+  onAutoFix?: (event: AutoFixEvent) => void;
+}
+
+function symbolRule(find: RegExp, replace: string, notify?: (ev: AutoFixEvent) => void) {
   return new InputRule({
-    find: new RegExp(`(^|\\s)${wrong}\\s$`),
+    find,
     handler: ({ state, range, match }) => {
-      const prefix = match[1] ?? "";
-      state.tr.insertText(`${prefix}${right} `, range.from, range.to);
+      const raw = match[0] ?? "";
+      state.tr.insertText(replace, range.from, range.to);
+      if (notify) {
+        queueMicrotask(() => notify({ from: range.from, to: range.from + replace.length, original: raw, replacement: replace }));
+      }
     },
   });
 }
 
-function dynamicDictionaryRule() {
+function wordTypoRule(wrong: string, right: string, notify?: (ev: AutoFixEvent) => void) {
+  return new InputRule({
+    find: new RegExp(`(^|\\s)${wrong}\\s$`),
+    handler: ({ state, range, match }) => {
+      const prefix = match[1] ?? "";
+      const nextText = `${prefix}${right} `;
+      state.tr.insertText(nextText, range.from, range.to);
+      if (notify) {
+        queueMicrotask(() => notify({ from: range.from + prefix.length, to: range.from + prefix.length + right.length, original: wrong, replacement: right }));
+      }
+    },
+  });
+}
+
+function dynamicDictionaryRule(notify?: (ev: AutoFixEvent) => void) {
   return new InputRule({
     find: /(^|\s)([A-Za-z]{4,})\s$/,
     handler: ({ state, range, match }) => {
@@ -57,20 +85,28 @@ function dynamicDictionaryRule() {
       const word = match[2] ?? "";
       const fixed = suggestBestAutoFix(word, checker);
       if (!fixed) return null;
-      state.tr.insertText(`${prefix}${fixed} `, range.from, range.to);
+      const nextText = `${prefix}${fixed} `;
+      state.tr.insertText(nextText, range.from, range.to);
+      if (notify) {
+        queueMicrotask(() => notify({ from: range.from + prefix.length, to: range.from + prefix.length + fixed.length, original: word, replacement: fixed }));
+      }
     },
   });
 }
 
-export const SmartAutocorrect = Extension.create({
+export const SmartAutocorrect = Extension.create<SmartAutocorrectOptions>({
   name: "smartAutocorrect",
+  addOptions() {
+    return { onAutoFix: undefined };
+  },
   addInputRules() {
-    const symbols = SYMBOL_RULES.map(([find, replace]) => textInputRule({ find, replace }));
+    const notify = this.options.onAutoFix;
+    const symbols = SYMBOL_RULES.map(([find, replace]) => symbolRule(find, replace, notify));
     const typos = TYPO_PAIRS.flatMap(([wrong, right]) => {
       const capWrong = wrong[0].toUpperCase() + wrong.slice(1);
       const capRight = right[0].toUpperCase() + right.slice(1);
-      return [wordTypoRule(wrong, right), wordTypoRule(capWrong, capRight)];
+      return [wordTypoRule(wrong, right, notify), wordTypoRule(capWrong, capRight, notify)];
     });
-    return [...symbols, ...typos, dynamicDictionaryRule()];
+    return [...symbols, ...typos, dynamicDictionaryRule(notify)];
   },
 });

@@ -4,6 +4,7 @@ import { Modal } from "@/components/ui/modal";
 import { computeDerivative } from "@/lib/mathSolver";
 
 const PRESETS = [
+  { label: "Wave (a,b,c)", expr: "a * sin(b * x) + c" },
   { label: "Parabola", expr: "x^2 - 4" },
   { label: "Sine Wave", expr: "2 * sin(x)" },
   { label: "Cubic", expr: "x^3 - 3*x" },
@@ -21,10 +22,19 @@ export function FunctionPlotModal({
   onInsertSvg: (dataUrl: string, alt: string) => void;
 }) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const [expr, setExpr] = useState("x^2 - 4");
+  const [expr, setExpr] = useState("a * sin(b * x) + c");
+  const [paramA, setParamA] = useState(1.5);
+  const [paramB, setParamB] = useState(2);
+  const [paramC, setParamC] = useState(0);
   const [xRange, setXRange] = useState<[number, number]>([-8, 8]);
   const [grid, setGrid] = useState(true);
   const [err, setErr] = useState("");
+  const hasParams = /\b[abc]\b/.test(expr);
+
+  const resolvedExpr = expr
+    .replace(/\ba\b/g, `(${paramA})`)
+    .replace(/\bb\b/g, `(${paramB})`)
+    .replace(/\bc\b/g, `(${paramC})`);
 
   useEffect(() => {
     if (!open) return;
@@ -35,7 +45,7 @@ export function FunctionPlotModal({
         const functionPlot = mod.default;
         try {
           hostRef.current.innerHTML = "";
-          const fns = expr
+          const fns = resolvedExpr
             .split(",")
             .map((s) => s.trim())
             .filter(Boolean)
@@ -60,7 +70,7 @@ export function FunctionPlotModal({
       cancelled = true;
       clearTimeout(t);
     };
-  }, [open, expr, xRange, grid]);
+  }, [open, resolvedExpr, xRange, grid]);
 
   const handleInsert = () => {
     const svg = hostRef.current?.querySelector("svg");
@@ -138,6 +148,23 @@ export function FunctionPlotModal({
             Grid
           </label>
         </div>
+
+        {hasParams && (
+          <div className="flex flex-wrap items-center gap-4 rounded-xl border border-line/60 bg-surface-2 px-3 py-2 text-xs font-semibold">
+            <label className="flex items-center gap-2">
+              <span className="font-mono">a = {paramA.toFixed(1)}</span>
+              <input type="range" min="-4" max="4" step="0.1" value={paramA} onChange={(e) => setParamA(Number(e.target.value))} className="w-24 accent-[var(--primary)]" />
+            </label>
+            <label className="flex items-center gap-2">
+              <span className="font-mono">b = {paramB.toFixed(1)}</span>
+              <input type="range" min="0.2" max="5" step="0.2" value={paramB} onChange={(e) => setParamB(Number(e.target.value))} className="w-24 accent-[var(--primary)]" />
+            </label>
+            <label className="flex items-center gap-2">
+              <span className="font-mono">c = {paramC.toFixed(1)}</span>
+              <input type="range" min="-4" max="4" step="0.2" value={paramC} onChange={(e) => setParamC(Number(e.target.value))} className="w-24 accent-[var(--primary)]" />
+            </label>
+          </div>
+        )}
 
         <div className="flex min-h-[336px] items-center justify-center overflow-auto rounded-2xl border border-line/40 bg-white p-2 text-ink">
           <div ref={hostRef} />

@@ -59,7 +59,8 @@ import { createGhostTextExtension, setGhostTextEnabled } from "./GhostTextExtens
 import { createRichCodeBlock } from "./RichCodeBlock";
 import { listNoteSnapshots, saveNoteSnapshot } from "./noteHistory";
 import { STUDY_TEMPLATES } from "./studyTemplates";
-import { SmartAutocorrect } from "./SmartAutocorrect";
+import { SmartAutocorrect, type AutoFixEvent } from "./SmartAutocorrect";
+import { useStrobi } from "@/features/strobi/store";
 import { Callout } from "./CalloutExtension";
 import { MarginNote, WavyUnderline } from "./StudyMarks";
 import { SPELLCHECK_META, SpellcheckExtension } from "./SpellcheckExtension";
@@ -161,6 +162,19 @@ export function NoteEditor({
     from: number;
     to: number;
     suggestions: string[];
+  } | null>(null);
+  const [autoFixPill, setAutoFixPill] = useState<(AutoFixEvent & { top: number; left: number }) | null>(null);
+  const [lastAutoFix, setLastAutoFix] = useState<AutoFixEvent | null>(null);
+  const autoFixTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const [selectionDiff, setSelectionDiff] = useState<{
+    from: number;
+    to: number;
+    original: string;
+    proposed: string;
+    label: string;
+    top: number;
+    left: number;
+    mode: "replace" | "append";
   } | null>(null);
   const [rewriting, setRewriting] = useState(false);
   const [showQuizCard, setShowQuizCard] = useState(true);
@@ -278,6 +292,29 @@ export function NoteEditor({
   const slashExt = useMemo(() => createSlashCommandExtension(() => setMermaid(true)), []);
   const wikiExt = useMemo(() => createWikiLinkExtension(note.id), [note.id]);
   const ghostExt = useMemo(() => createGhostTextExtension(), []);
+  const autocorrectExt = useMemo(
+    () => SmartAutocorrect.configure({ onAutoFix: setLastAutoFix }),
+    []
+  );
+
+  useEffect(() => {
+    if (!lastAutoFix) return;
+    const ed = editorRef.current;
+    const canvas = canvasRef.current;
+    if (!ed || !canvas || ed.isDestroyed) return;
+    try {
+      const coords = ed.view.coordsAtPos(Math.min(lastAutoFix.to, ed.state.doc.content.size));
+      const rect = canvas.getBoundingClientRect();
+      const top = Math.max(8, coords.top - rect.top + canvas.scrollTop - 36);
+      const left = Math.max(84, Math.min(rect.width - 84, coords.left - rect.left));
+      setAutoFixPill({ ...lastAutoFix, top, left });
+      clearTimeout(autoFixTimerRef.current);
+      autoFixTimerRef.current = setTimeout(() => setAutoFixPill(null), 2400);
+      useStrobi.getState().react(`${lastAutoFix.original} → ${lastAutoFix.replacement}`, "happy", "lime", 1400);
+    } catch {
+      // Ignore transient coordinate lookup errors during rapid edits
+    }
+  }, [lastAutoFix]);
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -301,7 +338,7 @@ export function NoteEditor({
       Callout,
       WavyUnderline,
       MarginNote,
-      SmartAutocorrect,
+      autocorrectExt,
       SpellcheckExtension,
       slashExt,
       wikiExt,
@@ -625,33 +662,78 @@ export function NoteEditor({
     if (!editor || !bubble || rewriting) return;
     setRewriting(true);
     const { from, to } = editor.state.selection;
-    const before = content;
+    let proposed = "";
     try {
       const res = await askAI(
         `Rewrite this excerpt to be clearer, sharper, and easier to study. Return ONLY the rewritten text:\n\n"${bubble.text}"`,
         "You are a concise editor."
       );
-      if (res.trim()) {
-        editor.chain().focus().insertContentAt({ from, to }, res.trim(), { contentType: "markdown" }).run();
-        setBubble(null);
-        setPendingAiReview({ before, label: "Selection rewritten" });
-        strobiSay("Selection rewritten", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
-      }
+      proposed = res.trim();
     } catch {
       try {
-        const polished =
+        proposed = (
           bubble.text.trim().length >= 60
             ? await summarizeWithLocalAi(bubble.text)
-            : bubble.text.replace(/\s+/g, " ").trim().replace(/^[a-z]/, (ch) => ch.toUpperCase());
-        if (polished.trim()) {
-          editor.chain().focus().insertContentAt({ from, to }, polished.trim(), { contentType: "markdown" }).run();
-          setBubble(null);
-          setPendingAiReview({ before, label: "Selection polished (Local AI)" });
-          strobiSay("Selection polished (Local AI)", "tip", { action: { label: "Undo", onClick: () => setBoth(before) } });
-        }
+            : bubble.text.replace(/\s+/g, " ").trim().replace(/^[a-z]/, (ch) => ch.toUpperCase())
+        ).trim();
       } catch {
         strobiSay("Could not rewrite selection locally.", "error");
       }
+    }
+    if (proposed) {
+      setSelectionDiff({
+        from,
+        to,
+        original: bubble.text,
+        proposed,
+        label: "Rewrite preview",
+        top: bubble.top + 44,
+        left: bubble.left,
+        mode: "replace",
+      });
+      setBubble(null);
+    }
+    setRewriting(false);
+  };
+
+  const diagramSelection = async () => {
+    if (!editor || !bubble || rewriting) return;
+    setRewriting(true);
+    const { from, to } = editor.state.selection;
+    let mermaidCode = "";
+    try {
+      const res = await askAI(
+        `Convert this study excerpt into a concise Mermaid flowchart (graph TD). Return ONLY the mermaid code block without explanation:\n\n"${bubble.text}"`,
+        "You output clean Mermaid syntax only."
+      );
+      const cleaned = res.replace(/^```mermaid\s*/i, "").replace(/```$/i, "").trim();
+      if (cleaned) mermaidCode = cleaned;
+    } catch {
+      const steps = bubble.text
+        .split(/[.!?\n;]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 2)
+        .slice(0, 5);
+      if (steps.length >= 2) {
+        const lines = steps.map((s, idx) => `  N${idx}["${s.replace(/"/g, "'").slice(0, 46)}"]`);
+        const edges = steps.slice(0, -1).map((_, idx) => `  N${idx} --> N${idx + 1}`);
+        mermaidCode = `graph TD\n${lines.join("\n")}\n${edges.join("\n")}`;
+      }
+    }
+    if (mermaidCode) {
+      setSelectionDiff({
+        from,
+        to,
+        original: bubble.text,
+        proposed: `\`\`\`mermaid\n${mermaidCode}\n\`\`\``,
+        label: "Diagram preview",
+        top: bubble.top + 44,
+        left: bubble.left,
+        mode: "append",
+      });
+      setBubble(null);
+    } else {
+      strobiSay("Select at least two phrases to turn into a diagram.", "error");
     }
     setRewriting(false);
   };
@@ -1083,6 +1165,70 @@ export function NoteEditor({
             >
               + Card
             </button>
+            <button
+              type="button"
+              disabled={rewriting}
+              onMouseDown={(e) => { e.preventDefault(); void diagramSelection(); }}
+              className="rounded-full px-2 py-1 text-[11px] font-bold hover:bg-surface/15 disabled:opacity-50"
+            >
+              Diagram
+            </button>
+          </div>
+        )}
+
+        {mode === "rich" && editor && selectionDiff && (
+          <div
+            style={{ top: selectionDiff.top, left: selectionDiff.left, transform: "translateX(-50%)" }}
+            className="pop-in absolute z-30 w-[min(92vw,380px)] rounded-2xl border-[1.5px] border-border-strong bg-surface p-3 text-fg shadow-xl"
+            role="dialog"
+            aria-label={selectionDiff.label}
+          >
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-fg">
+                <Sparkle size={12} weight="fill" className="text-primary" /> {selectionDiff.label}
+              </span>
+              <button
+                type="button"
+                aria-label="Discard preview"
+                onMouseDown={(e) => { e.preventDefault(); setSelectionDiff(null); }}
+                className="grid size-6 place-items-center rounded-full hover:bg-surface-2"
+              >
+                <X size={11} weight="bold" />
+              </button>
+            </div>
+            {selectionDiff.mode === "replace" && (
+              <p className="mb-1.5 line-clamp-2 text-[11px] text-muted line-through">{selectionDiff.original}</p>
+            )}
+            <pre className="max-h-36 overflow-auto whitespace-pre-wrap rounded-xl bg-surface-2 p-2 text-xs font-medium text-fg">
+              {selectionDiff.proposed}
+            </pre>
+            <div className="mt-2.5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onMouseDown={(e) => { e.preventDefault(); setSelectionDiff(null); }}
+                className="btn btn-sm"
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  const before = content;
+                  if (selectionDiff.mode === "replace") {
+                    editor.chain().focus().insertContentAt({ from: selectionDiff.from, to: selectionDiff.to }, selectionDiff.proposed, { contentType: "markdown" }).run();
+                  } else {
+                    editor.chain().focus().insertContentAt(selectionDiff.to, `\n\n${selectionDiff.proposed}\n\n`, { contentType: "markdown" }).run();
+                  }
+                  setPendingAiReview({ before, label: selectionDiff.label });
+                  useStrobi.getState().react("Applied AI edit", "happy", "lime", 1600);
+                  setSelectionDiff(null);
+                }}
+                className="btn btn-lime btn-sm"
+              >
+                Accept
+              </button>
+            </div>
           </div>
         )}
 
@@ -1135,6 +1281,31 @@ export function NoteEditor({
               className="grid size-6 place-items-center rounded-full hover:bg-surface/15"
             >
               <X size={11} weight="bold" />
+            </button>
+          </div>
+        )}
+
+        {mode === "rich" && editor && autoFixPill && (
+          <div
+            style={{ top: autoFixPill.top, left: autoFixPill.left, transform: "translateX(-50%)" }}
+            role="status"
+            aria-label="Autocorrected text"
+            className="pop-in pointer-events-auto absolute z-30 inline-flex items-center gap-1.5 rounded-full border border-border-strong bg-lime px-2.5 py-0.5 text-[11px] font-extrabold text-ink shadow-md"
+          >
+            <span className="opacity-65 line-through">{autoFixPill.original}</span>
+            <span>→</span>
+            <span>{autoFixPill.replacement}</span>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                clearTimeout(autoFixTimerRef.current);
+                editor.chain().focus().insertContentAt({ from: autoFixPill.from, to: autoFixPill.to }, autoFixPill.original).run();
+                setAutoFixPill(null);
+              }}
+              className="ml-0.5 rounded-full bg-ink px-1.5 py-0.5 text-[10px] font-bold text-paper hover:opacity-90"
+            >
+              Undo
             </button>
           </div>
         )}
