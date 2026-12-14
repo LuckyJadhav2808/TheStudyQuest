@@ -5,12 +5,14 @@ import { AnimatePresence, motion } from "motion/react";
 import { Brain, Command, ListChecks, Timer } from "@phosphor-icons/react";
 import { StrobiFace } from "./StrobiFace";
 import { useStrobi } from "./store";
+import { useSettings } from "@/core/settings";
 import { useUI } from "@/components/shell/ui-store";
 import { useMotionConfig } from "@/lib/motion";
 
 function Fallback() {
   const mood = useStrobi((s) => s.mood);
-  return <StrobiFace mood={mood} size={96} className="size-full" />;
+  const { avatarSeed } = useSettings();
+  return <StrobiFace mood={mood} seed={avatarSeed} size={96} className="size-full" />;
 }
 
 export function StrobiRailButton() {

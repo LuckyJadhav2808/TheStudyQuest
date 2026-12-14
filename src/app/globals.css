@@ -483,7 +483,7 @@
     transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.25s;
   }
   .bento-card.lift:hover {
-    transform: translateY(-3px);
+    border-color: var(--border-strong);
     box-shadow: 0 16px 36px -14px rgba(18, 17, 15, 0.22);
   }
   /* In Light Mode, keep .surface-inverse cards light & airy (soft stone) so no black blocks appear */

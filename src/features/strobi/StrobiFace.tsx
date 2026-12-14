@@ -32,11 +32,21 @@ function ensurePointerListener() {
   );
 }
 
+function hashSeed(seed: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 function drawStrobiFrame(
   ctx: CanvasRenderingContext2D,
   size: number,
   mood: StrobiPose,
   level: number,
+  seed: string | undefined,
   gazeX: number,
   gazeY: number,
   squash: number,
@@ -206,7 +216,7 @@ function drawStrobiFrame(
     ctx.fill();
   }
 
-  // Level 5+ tiny golden crown
+  // Level 5+ tiny golden crown, or seed-based accessory (sprout / star antenna)
   if (level >= 5) {
     ctx.fillStyle = "#F5C400";
     ctx.beginPath();
@@ -217,6 +227,41 @@ function drawStrobiFrame(
     ctx.lineTo(10, -34);
     ctx.closePath();
     ctx.fill();
+  } else if (seed && mood !== "headphones") {
+    const trait = hashSeed(seed) % 4;
+    if (trait === 1) {
+      // Tiny lime sprout
+      ctx.strokeStyle = "#D9FF45";
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(0, -35);
+      ctx.quadraticCurveTo(2, -43, 8, -45);
+      ctx.stroke();
+      ctx.fillStyle = "#D9FF45";
+      ctx.beginPath();
+      ctx.ellipse(9, -45, 5.5, 2.8, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (trait === 2) {
+      // Mini antenna orb
+      ctx.strokeStyle = "#F6F4EE";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -35);
+      ctx.lineTo(0, -43);
+      ctx.stroke();
+      ctx.fillStyle = "#1FD6C1";
+      ctx.beginPath();
+      ctx.arc(0, -45, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (trait === 3) {
+      // Subtle domain ring
+      ctx.strokeStyle = "rgba(217, 255, 69, 0.7)";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 39, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();
@@ -246,11 +291,13 @@ export function StrobiFace({
   mood = "idle",
   size = 48,
   level = 0,
+  seed,
   className,
 }: {
   mood?: StrobiPose;
   size?: number;
   level?: number;
+  seed?: string;
   className?: string;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -298,7 +345,7 @@ export function StrobiFace({
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
       if (reducedMotion) {
-        drawStrobiFrame(ctx, size, mood, level, 0, 0, 0, 0, 0);
+        drawStrobiFrame(ctx, size, mood, level, seed, 0, 0, 0, 0, 0);
         running = false;
         return;
       }
@@ -322,7 +369,7 @@ export function StrobiFace({
       }
       st.blink *= 0.7;
 
-      drawStrobiFrame(ctx, size, mood, level, st.gazeX, st.gazeY, st.squash, st.blink, now * 0.001);
+      drawStrobiFrame(ctx, size, mood, level, seed, st.gazeX, st.gazeY, st.squash, st.blink, now * 0.001);
 
       const recentMove = now - pointer.movedAt < 750;
       const settling =
@@ -370,7 +417,7 @@ export function StrobiFace({
       window.clearInterval(blinkInterval);
       cancelAnimationFrame(st.rafId);
     };
-  }, [mood, size, level]);
+  }, [mood, size, level, seed]);
 
   return (
     <canvas

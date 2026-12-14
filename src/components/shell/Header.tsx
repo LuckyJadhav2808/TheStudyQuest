@@ -11,7 +11,6 @@ import { resolveTheme, switchThemeWithRipple } from "@/lib/themeRipple";
 import { fmtClock } from "@/lib/utils";
 import { useUI } from "./ui-store";
 import { ALL_PAGES } from "./nav";
-import { SeededAvatar } from "@/components/illustrations/SeededAvatar";
 
 function greeting(): string {
   const h = new Date().getHours();
@@ -64,9 +63,8 @@ export function Header() {
       style={{ paddingLeft: "var(--gutter, 16px)", paddingRight: "var(--gutter, 16px)" }}
       className="flex h-13 sm:h-14 shrink-0 items-center justify-between gap-1.5 sm:gap-3 pt-1.5 pb-1.5 bg-transparent text-[#F6F4EE] z-30"
     >
-      {/* Left: Avatar + Page Title + conditional subtitle */}
+      {/* Left: Page Title + conditional subtitle */}
       <div className="min-w-0 flex-1 flex items-center gap-2.5">
-        <SeededAvatar seed={s.avatarSeed || "strobi"} size={30} className="hidden shrink-0 sm:inline-grid" />
         <div className="min-w-0 flex-1 flex items-baseline gap-3">
           <h1
             title={typeof title === "string" ? title : undefined}
