@@ -20,7 +20,7 @@ import { strobiSay } from "@/features/strobi/toast";
 import { playSfx } from "@/lib/audio";
 import { switchSurfaceWithRipple, switchThemeWithRipple } from "@/lib/themeRipple";
 import { clearSyncSession, fetchCloudSession, syncWithCloud, type CloudUser } from "@/lib/cloudSync";
-import { testOllamaConnection } from "@/lib/localAi";
+import { runLocalAi, testOllamaConnection } from "@/lib/localAi";
 import { loadLlmRouterConfig, saveLlmRouterConfig } from "@/lib/llm-router";
 import { getPuterStatus, PUTER_MODELS, signInPuter, signOutPuter, type PuterStatus } from "@/lib/puterAi";
 import { startDesktopTour } from "@/lib/tour";
@@ -467,12 +467,12 @@ export function SettingsPage() {
                               ? puterStatus.signedIn
                                 ? "Switched to Cloud AI (Puter · Free)"
                                 : "Switched to Cloud AI — sign in with Puter below to activate"
-                              : "Switched to On-Device Local AI",
+                              : "Switched to Native Ollama (Local)",
                             "tip"
                           );
                         }}
                         options={[
-                          { value: "local", label: "On-Device Local" },
+                          { value: "local", label: "Native Ollama (Local)" },
                           { value: "puter", label: "Cloud AI (Puter · Free)" },
                         ]}
                       />
@@ -621,10 +621,12 @@ export function SettingsPage() {
                               fast: { provider: "ollama", model: ollamaModel.trim() || "qwen2.5:1.5b" },
                             });
                             const res = await checkOllama(ollamaUrl);
-                            strobiSay(
-                              res.ok ? `Ollama connected (${res.models.length} models)` : `Could not reach Ollama: ${res.error ?? "offline"}`,
-                              res.ok ? "tip" : "error"
-                            );
+                            if (res.ok) {
+                              const reply = await runLocalAi("Reply with just: Ollama ready!", "qa");
+                              strobiSay(`Ollama (${ollamaModel}) replied: ${reply.slice(0, 48)}`, "tip");
+                            } else {
+                              strobiSay(`Could not reach Ollama: ${res.error ?? "offline"}`, "error");
+                            }
                           }}
                           className="btn btn-lime btn-sm"
                         >
