@@ -10,18 +10,20 @@ interface Meta { variant: ToastVariant; mood: Mood }
 const META: Record<string, Meta> = {
   "task.completed": { variant: "xp", mood: "happy" }, "habit.checked": { variant: "xp", mood: "happy" },
   "pomodoro.done": { variant: "xp", mood: "cheer" }, "streak.extended": { variant: "streak", mood: "cheer" },
-  "streak.at_risk": { variant: "warning", mood: "alert" }, "level.up": { variant: "levelup", mood: "celebrate" },
+  "streak.at_risk": { variant: "warning", mood: "sad" }, "level.up": { variant: "levelup", mood: "celebrate" },
   "note.created": { variant: "xp", mood: "happy" }, "code.ran": { variant: "tip", mood: "thinking" },
   "dsa.solved": { variant: "xp", mood: "cheer" }, "pet.fed": { variant: "tip", mood: "happy" },
-  "buff.expired": { variant: "warning", mood: "idle" }, "tab.left_during_focus": { variant: "warning", mood: "alert" },
-  "idle.long": { variant: "tip", mood: "sleepy" }, "offline.entered": { variant: "warning", mood: "thinking" },
+  "buff.expired": { variant: "warning", mood: "sad" }, "tab.left_during_focus": { variant: "warning", mood: "angry" },
+  "idle.long": { variant: "tip", mood: "sleepy" }, "offline.entered": { variant: "warning", mood: "sad" },
   "online.restored": { variant: "tip", mood: "happy" }, saved: { variant: "tip", mood: "happy" },
   "quiz.passed": { variant: "xp", mood: "cheer" }, "arcade.win": { variant: "coin", mood: "celebrate" },
   "chest.opened": { variant: "coin", mood: "celebrate" }, "reward.manual": { variant: "xp", mood: "happy" },
-  error: { variant: "error", mood: "alert" }, undo: { variant: "undo", mood: "thinking" }, tip: { variant: "tip", mood: "idle" }, coin: { variant: "coin", mood: "happy" },
+  error: { variant: "error", mood: "angry" }, undo: { variant: "undo", mood: "thinking" }, tip: { variant: "tip", mood: "idle" }, coin: { variant: "coin", mood: "happy" },
 };
 const SFX: Record<ToastVariant, SfxKind> = { xp: "xp", levelup: "level", coin: "coin", streak: "streak", warning: "warn", tip: "tip", error: "error", undo: "tip" };
 const ACCENT: Record<ToastVariant, string> = { xp: "var(--primary)", levelup: "var(--domain-quests-fill)", coin: "var(--warning)", streak: "var(--domain-quests-fill)", warning: "var(--warning)", tip: "var(--domain-stats-fill)", error: "var(--danger)", undo: "var(--domain-notes-fill)" };
+const VARIANT_TAG: Record<ToastVariant, string> = { xp: "XP", levelup: "Level Up", coin: "Coins", streak: "Streak", warning: "Alert", tip: "Tip", error: "Error", undo: "Action" };
+const VARIANT_MOOD: Record<ToastVariant, Mood> = { xp: "happy", levelup: "celebrate", coin: "celebrate", streak: "cheer", warning: "sad", tip: "happy", error: "angry", undo: "thinking" };
 
 const MAX_ACTIVE_TOASTS = 2;
 const SFX_COOLDOWN_MS = 650;
@@ -41,22 +43,38 @@ function render(key: string, vars: Vars): string {
 export interface ToastOpts { action?: { label: string; onClick: () => void }; duration?: number; variant?: ToastVariant; silent?: boolean }
 
 function View({ id, message, variant, mood, action, duration, timed }: { id: string | number; message: string; variant: ToastVariant; mood: Mood; action?: ToastOpts["action"]; duration: number; timed: boolean }) {
+  const accent = ACCENT[variant];
   return (
     <div
       role="status"
-      className="pop-in relative flex w-[min(92vw,360px)] items-center gap-3 rounded-full border-[1.5px] border-border-strong bg-surface py-2 pl-2 pr-4 text-fg shadow-[0_10px_30px_-12px_rgba(0,0,0,.35)]"
-      style={{ transformOrigin: "left center" }}
+      className="pop-in relative flex w-[min(92vw,372px)] items-center gap-3 overflow-visible rounded-2xl border-[1.5px] bg-surface py-2.5 pl-2.5 pr-4 text-fg shadow-[0_10px_30px_-12px_rgba(0,0,0,.35)]"
+      style={{ transformOrigin: "left center", borderColor: accent }}
     >
-      {/* Speech-bubble tail pointing back to Strobi */}
-      <span aria-hidden className="absolute -left-1.5 top-1/2 size-3 -translate-y-1/2 rotate-45 border-b-[1.5px] border-l-[1.5px] border-border-strong bg-surface" />
-      <span className="relative z-10 grid size-10 shrink-0 place-items-center rounded-full" style={{ background: ACCENT[variant] }}>
-        <StrobiFace mood={mood} size={32} />
+      {/* Speech-bubble tail pointing back to Strobi on the rail */}
+      <span
+        aria-hidden
+        className="absolute -left-1.5 top-1/2 size-3 -translate-y-1/2 rotate-45 border-b-[1.5px] border-l-[1.5px] bg-surface"
+        style={{ borderColor: accent }}
+      />
+      <span className="relative z-10 grid size-10 shrink-0 place-items-center rounded-full" style={{ background: accent }}>
+        <StrobiFace mood={mood} size={34} />
       </span>
-      <p className="relative z-10 min-w-0 flex-1 text-[13px] font-semibold leading-snug">{message}</p>
+      <div className="relative z-10 min-w-0 flex-1">
+        <div className="mb-0.5 flex items-center gap-1.5">
+          <span className="text-[11px] font-extrabold tracking-tight text-fg">Strobi</span>
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${variant === "error" ? "text-white" : "text-ink"}`}
+            style={{ background: accent }}
+          >
+            {VARIANT_TAG[variant]}
+          </span>
+        </div>
+        <p className="text-[13px] font-semibold leading-snug">{message}</p>
+      </div>
       {action && (
         <button className="btn btn-ink btn-sm relative z-10 shrink-0" style={{ minHeight: 32 }} onClick={() => { action.onClick(); toast.dismiss(id); }}>{action.label}</button>
       )}
-      {timed && <span className="absolute bottom-0 left-4 right-4 h-1 rounded-full bg-primary" style={{ animation: `toast-bar ${duration}ms linear forwards` }} />}
+      {timed && <span className="absolute bottom-0 left-3 right-3 h-1 rounded-full" style={{ background: accent, animation: `toast-bar ${duration}ms linear forwards` }} />}
       <style>{`@keyframes toast-bar{from{transform:scaleX(1)}to{transform:scaleX(0)}}`}</style>
     </div>
   );
@@ -117,6 +135,15 @@ function showManagedToast(
   activeQueue.push({ id, variant, at: now });
 }
 
+const SUBTLE_RAIL_LABELS: Record<string, { label: string; tone: "lime" | "teal" | "amber" }> = {
+  "note.created": { label: "Note saved", tone: "lime" },
+  "code.ran": { label: "Code ran", tone: "teal" },
+  saved: { label: "Saved", tone: "lime" },
+  "habit.checked": { label: "Habit +XP", tone: "lime" },
+  "pet.fed": { label: "Fed!", tone: "lime" },
+  "idle.long": { label: "Still there?", tone: "amber" },
+};
+
 export function strobiToast(event: string, vars: Vars = {}, opts: ToastOpts = {}): void {
   const dedupeKey = event + JSON.stringify(vars);
   const now = Date.now();
@@ -125,6 +152,14 @@ export function strobiToast(event: string, vars: Vars = {}, opts: ToastOpts = {}
   recent.set(dedupeKey, now);
   const meta = META[event] ?? META.tip;
   const variant = opts.variant ?? meta.variant;
+
+  // Route routine background/editor events to subtle Strobi rail reaction instead of Sonner toasts
+  const subtle = SUBTLE_RAIL_LABELS[event];
+  if (subtle && !opts.action && variant !== "error" && variant !== "warning") {
+    useStrobi.getState().react(subtle.label, meta.mood, subtle.tone);
+    return;
+  }
+
   const duration = opts.duration ?? (variant === "undo" ? 10000 : 4200);
   const message = render(event, vars);
   useStrobi.getState().setMood(meta.mood);
@@ -137,7 +172,15 @@ export function strobiSay(message: string, variant: ToastVariant = "tip", opts: 
   if (now - (recent.get(key) ?? 0) < 3000) return;
   if (recent.size > 120) recent.clear();
   recent.set(key, now);
-  const mood: Mood = variant === "error" ? "alert" : variant === "xp" || variant === "levelup" ? "cheer" : "happy";
+  const mood: Mood = VARIANT_MOOD[variant];
+
+  // Keep routine tip confirmations quiet on the rail instead of popping Sonner overlays
+  if (variant === "tip" && !opts.action) {
+    const shortLabel = message.length > 26 ? `${message.slice(0, 24)}…` : message;
+    useStrobi.getState().react(shortLabel, mood, "lime");
+    return;
+  }
+
   useStrobi.getState().setMood(mood);
   const duration = opts.duration ?? 4200;
   showManagedToast(message, variant, mood, opts, duration, true);

@@ -14,7 +14,27 @@ function Fallback() {
 }
 
 export function StrobiRailButton() {
-  const { menuOpen, setMenu, poke, setMood, mood } = useStrobi();
+  const { menuOpen, setMenu, poke, setMood, mood, reaction } = useStrobi();
+
+  const ringClass = reaction
+    ? reaction.tone === "teal"
+      ? "ring-2 ring-[var(--domain-stats-fill)]"
+      : reaction.tone === "amber"
+        ? "ring-2 ring-[var(--warning)]"
+        : reaction.tone === "danger"
+          ? "ring-2 ring-[var(--danger)]"
+          : "ring-2 ring-lime"
+    : "";
+
+  const pillClass = reaction
+    ? reaction.tone === "teal"
+      ? "bg-[var(--domain-stats-fill)] text-ink"
+      : reaction.tone === "amber"
+        ? "bg-[var(--warning)] text-ink"
+        : reaction.tone === "danger"
+          ? "bg-[var(--danger)] text-white"
+          : "bg-lime text-ink"
+    : "";
 
   return (
     <button
@@ -27,7 +47,7 @@ export function StrobiRailButton() {
         setMenu(!menuOpen);
       }}
       style={{ width: "clamp(38px, 5.5vh, 48px)", height: "clamp(38px, 5.5vh, 48px)" }}
-      className={`group relative grid place-items-center rounded-full bg-soft/15 text-paper transition-[transform,background-color] duration-150 hover:scale-105 hover:bg-soft/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime shrink-0 ${mood === "cheer" || mood === "celebrate" ? "animate-bounce" : ""}`}
+      className={`group relative grid place-items-center rounded-full bg-soft/15 text-paper transition-[transform,background-color,box-shadow] duration-200 hover:scale-105 hover:bg-soft/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime shrink-0 ${ringClass} ${mood === "cheer" || mood === "celebrate" ? "animate-bounce" : ""}`}
     >
       <div className="relative z-10 size-9 overflow-hidden rounded-full pointer-events-none">
         <Fallback />
@@ -37,10 +57,20 @@ export function StrobiRailButton() {
           z
         </span>
       )}
-      <span role="tooltip" className="pointer-events-none absolute left-[calc(100%+16px)] z-50 flex items-center whitespace-nowrap rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-paper opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
-        <span aria-hidden className="absolute -left-1 size-2.5 rotate-45 bg-ink" />
-        <span className="relative z-10">Strobi ({mood})</span>
-      </span>
+      {reaction && !menuOpen && (
+        <span
+          role="status"
+          className={`pop-in pointer-events-none absolute left-[calc(100%+14px)] z-50 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-extrabold shadow-md ${pillClass}`}
+        >
+          {reaction.label}
+        </span>
+      )}
+      {!reaction && (
+        <span role="tooltip" className="pointer-events-none absolute left-[calc(100%+16px)] z-50 flex items-center whitespace-nowrap rounded-full bg-ink px-3 py-1.5 text-xs font-bold text-paper opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+          <span aria-hidden className="absolute -left-1 size-2.5 rotate-45 bg-ink" />
+          <span className="relative z-10">Strobi ({mood})</span>
+        </span>
+      )}
     </button>
   );
 }

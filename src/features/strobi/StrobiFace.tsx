@@ -50,9 +50,11 @@ function drawStrobiFrame(
   const bob =
     mood === "sleepy"
       ? Math.sin(t * 1.4) * 1.2 * scale
-      : mood === "idle" || mood === "sad-no-streak"
-        ? 0
-        : Math.sin(t * 2.8) * 1.8 * scale;
+      : mood === "angry"
+        ? Math.sin(t * 11) * 1.4 * scale
+        : mood === "idle" || mood === "sad" || mood === "sad-no-streak"
+          ? 0
+          : Math.sin(t * 2.8) * 1.8 * scale;
   const cy = size / 2 + 2 * scale + bob;
   const sx = 1 + squash * 0.45;
   const sy = 1 - squash * 0.36;
@@ -61,10 +63,24 @@ function drawStrobiFrame(
   ctx.translate(cx, cy);
   ctx.scale(sx * scale, sy * scale);
 
-  // Soft ambient aura for celebratory / focus moods
-  if (mood === "celebrate" || mood === "cheer" || mood === "cheering" || mood === "sparkle" || mood === "headphones") {
+  // Soft ambient aura for celebratory / focus / alert moods
+  if (
+    mood === "celebrate" ||
+    mood === "cheer" ||
+    mood === "cheering" ||
+    mood === "sparkle" ||
+    mood === "headphones" ||
+    mood === "angry" ||
+    mood === "sad"
+  ) {
     const auraColor =
-      mood === "headphones" ? "rgba(31, 214, 193, 0.28)" : "rgba(217, 255, 69, 0.34)";
+      mood === "headphones"
+        ? "rgba(31, 214, 193, 0.28)"
+        : mood === "angry"
+          ? "rgba(255, 84, 84, 0.36)"
+          : mood === "sad"
+            ? "rgba(255, 139, 74, 0.28)"
+            : "rgba(217, 255, 69, 0.34)";
     const aura = ctx.createRadialGradient(0, 0, 18, 0, 0, 48);
     aura.addColorStop(0, auraColor);
     aura.addColorStop(1, "transparent");
@@ -88,11 +104,21 @@ function drawStrobiFrame(
     ctx.fill();
   }
 
-  // Main blue orb body
+  // Main orb body (tints coral-red when angry, muted cool blue when sad)
   const bodyGrad = ctx.createRadialGradient(-10, -12, 4, 0, 0, 38);
-  bodyGrad.addColorStop(0, "#9ccbff");
-  bodyGrad.addColorStop(0.52, "#2E8BFF");
-  bodyGrad.addColorStop(1, "#1757c4");
+  if (mood === "angry") {
+    bodyGrad.addColorStop(0, "#ffb0a8");
+    bodyGrad.addColorStop(0.48, "#f04c4c");
+    bodyGrad.addColorStop(1, "#9e1c28");
+  } else if (mood === "sad" || mood === "sad-no-streak") {
+    bodyGrad.addColorStop(0, "#a8c9ff");
+    bodyGrad.addColorStop(0.52, "#3a78d8");
+    bodyGrad.addColorStop(1, "#1a428a");
+  } else {
+    bodyGrad.addColorStop(0, "#9ccbff");
+    bodyGrad.addColorStop(0.52, "#2E8BFF");
+    bodyGrad.addColorStop(1, "#1757c4");
+  }
   ctx.fillStyle = bodyGrad;
   ctx.beginPath();
   ctx.arc(0, 0, 36, 0, Math.PI * 2);
@@ -123,11 +149,26 @@ function drawStrobiFrame(
       ctx.moveTo(px - 5.5, py + 2);
       ctx.quadraticCurveTo(px, py - 7, px + 5.5, py + 2);
       ctx.stroke();
-    } else if (mood === "sad-no-streak") {
+    } else if (mood === "sad" || mood === "sad-no-streak") {
       ctx.lineWidth = 4.2;
       ctx.beginPath();
       ctx.moveTo(px - 5.5, py - 2);
       ctx.quadraticCurveTo(px, py + 6, px + 5.5, py - 2);
+      ctx.stroke();
+    } else if (mood === "angry") {
+      const h = 12 * eyeOpen;
+      ctx.beginPath();
+      ctx.roundRect(px - 4.5, py - h / 2 + 1, 9, h, 4.5);
+      ctx.fill();
+      ctx.lineWidth = 3.8;
+      ctx.beginPath();
+      if (idx === 0) {
+        ctx.moveTo(px - 7, py - 12);
+        ctx.lineTo(px + 6, py - 7);
+      } else {
+        ctx.moveTo(px + 7, py - 12);
+        ctx.lineTo(px - 6, py - 7);
+      }
       ctx.stroke();
     } else if (mood === "sleepy") {
       ctx.beginPath();
@@ -151,12 +192,17 @@ function drawStrobiFrame(
     }
   });
 
-  // Rosy cheeks on happy / celebrate / cheer
+  // Rosy cheeks on happy / celebrate / cheer, tear drop on sad
   if (mood === "happy" || mood === "cheer" || mood === "cheering" || mood === "celebrate") {
     ctx.fillStyle = "rgba(255, 139, 74, 0.45)";
     ctx.beginPath();
     ctx.ellipse(-19 + ex * 0.4, 9 + ey * 0.4, 4.5, 2.6, 0, 0, Math.PI * 2);
     ctx.ellipse(19 + ex * 0.4, 9 + ey * 0.4, 4.5, 2.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (mood === "sad") {
+    ctx.fillStyle = "#93C5FD";
+    ctx.beginPath();
+    ctx.arc(17 + ex * 0.4, 9 + ey * 0.4 + ((t * 6) % 5), 2.5, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -290,7 +336,9 @@ export function StrobiFace({
         mood === "cheer" ||
         mood === "cheering" ||
         mood === "sparkle" ||
-        mood === "sleepy";
+        mood === "sleepy" ||
+        mood === "angry" ||
+        mood === "sad";
 
       if (recentMove || settling || activeMood) {
         st.rafId = requestAnimationFrame(step);
