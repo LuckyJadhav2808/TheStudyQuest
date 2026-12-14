@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef } from "react";
 import { Drawer } from "vaul";
 import { useFlags } from "@/core/flags";
@@ -12,6 +12,7 @@ import { IconBadge } from "@/components/ui/misc";
 export function Launcher() {
   const { launcher, set } = useUI();
   const pathname = usePathname();
+  const router = useRouter();
   const flags = useFlags();
   const mobile = useIsMobile();
   const groups = GROUPS.filter((g) => g.items.length && (launcher === "all" || g.id === launcher));
@@ -41,7 +42,11 @@ export function Launcher() {
       <Link
         key={i.href}
         href={i.href}
-        onClick={close}
+        onClick={(e) => {
+          e.preventDefault();
+          router.push(i.href);
+          close();
+        }}
         className="flex min-h-[54px] items-center gap-3 rounded-[20px] bg-soft/70 p-2.5 transition hover:bg-lime/30 hover:-translate-y-0.5 active:translate-y-0"
       >
         <IconBadge color={color} className="!size-9 !rounded-xl"><Icon size={20} weight="duotone" /></IconBadge>
