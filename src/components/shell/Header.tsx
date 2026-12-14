@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import NumberFlow from "@number-flow/react";
-import { Coins, Command, DotsNine, Fire, Lightning, MagnifyingGlass, Moon, PawPrint, Plus, Sun, Timer, WifiSlash } from "@phosphor-icons/react";
+import { Coins, Command, CornersIn, CornersOut, DotsNine, Fire, Lightning, MagnifyingGlass, Moon, PawPrint, Plus, Sun, Timer, WifiSlash } from "@phosphor-icons/react";
 import { useGame, useSettings } from "@/core/settings";
 import { levelProgress } from "@/core/gamification";
 import { useTimer } from "@/features/timer/useTimer";
@@ -25,11 +25,16 @@ export function Header() {
   const path = usePathname();
   const showMobileTimer = (t.running || t.rem < t.total) && path !== "/timer";
   const [mounted, setMounted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [xpPulse, setXpPulse] = useState(false);
   const prevXp = useRef<number | null>(null);
 
   useEffect(() => {
     setMounted(true);
+    const onFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    onFs();
+    document.addEventListener("fullscreenchange", onFs);
+    return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
 
   useEffect(() => {
@@ -172,6 +177,19 @@ export function Header() {
             </button>
           );
         })()}
+
+        <button
+          type="button"
+          className="btn btn-icon btn-ghost hidden border-0 sm:inline-flex text-[#F6F4EE]/85 hover:bg-white/12 hover:text-white"
+          aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+          title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+          onClick={() => {
+            if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+            else void document.documentElement.requestFullscreen?.().catch(() => undefined);
+          }}
+        >
+          {isFullscreen ? <CornersIn size={19} weight="duotone" /> : <CornersOut size={19} weight="duotone" />}
+        </button>
 
         <button
           className="btn btn-icon btn-ghost hidden border-0 sm:inline-flex text-[#F6F4EE]/85 hover:bg-white/12 hover:text-white"

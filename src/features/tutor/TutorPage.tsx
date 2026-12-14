@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Brain,
+  Check,
   CheckCircle,
   DownloadSimple,
   FilePlus,
@@ -11,13 +12,17 @@ import {
   Lightning,
   NotePencil,
   PaperPlaneTilt,
+  PencilSimple,
   Plus,
   Sparkle,
+  StopCircle,
   Trash,
   UploadSimple,
+  X,
 } from "@phosphor-icons/react";
 import { BentoCard } from "@/components/shell/BentoCard";
 import { Panels } from "@/components/shell/Panels";
+import { Modal } from "@/components/ui/modal";
 import { Card, PageFrame, Segmented, Skeleton } from "@/components/ui/misc";
 import { db } from "@/core/db";
 import { flashcardsRepo, notesRepo } from "@/core/repos";
@@ -31,6 +36,7 @@ import {
   buildLessonPlanFromGraph,
   evaluatePredictResponse,
   evaluateProbeResponse,
+  explainAttachedCode,
   generatePredictCard,
   generateProbeCards,
   generateQuizOrMimicExam,
@@ -43,6 +49,7 @@ import { computeNextSm2 } from "@/lib/tutor-math";
 import { tutorStore } from "@/lib/tutor-store";
 import { downloadBlob, uid } from "@/lib/utils";
 import type {
+  Citation,
   ConceptEdge,
   ConceptNode,
   KnowledgeChunk,
@@ -83,7 +90,13 @@ export function TutorWorkspace() {
   const [creatingWs, setCreatingWs] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newSubject, setNewSubject] = useState("");
+  const [editingWsId, setEditingWsId] = useState<string | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editSubject, setEditSubject] = useState("");
   const [byokOpen, setByokOpen] = useState(false);
+  const [streamingReply, setStreamingReply] = useState("");
+  const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   // Solver state
   const [solverPrompt, setSolverPrompt] = useState("");
@@ -282,6 +295,44 @@ export function TutorWorkspace() {
     setCreatingWs(false);
     setNewTitle("");
     setNewSubject("");
+  };
+
+  const saveEditedWorkspace = async (ws: StudyWorkspace) => {
+    const title = editTitle.trim();
+    if (!title) return;
+    const updated: StudyWorkspace = {
+      ...ws,
+      title,
+      subject: editSubject.trim() || "General",
+      updatedAt: Date.now(),
+    };
+    await tutorStore.saveWorkspace(updated);
+    setWorkspaces((prev) => (prev ?? []).map((w) => (w.id === updated.id ? updated : w)));
+    setEditingWsId(null);
+    strobiSay(`Updated "${title}"`, "tip");
+  };
+
+  const deleteWorkspaceById = async (ws: StudyWorkspace) => {
+    await tutorStore.deleteWorkspace(ws.id);
+    const remaining = (workspaces ?? []).filter((x) => x.id !== ws.id);
+    if (remaining.length === 0) {
+      const starter: StudyWorkspace = {
+        id: uid(),
+        subject: "General",
+        title: "Starter Study Workspace",
+        syllabusTopics: [],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+      await tutorStore.saveWorkspace(starter);
+      setWorkspaces([starter]);
+      setActiveId(starter.id);
+    } else {
+      setWorkspaces(remaining);
+      if (activeId === ws.id) setActiveId(remaining[0].id);
+    }
+    if (editingWsId === ws.id) setEditingWsId(null);
+    strobiSay(`Deleted "${ws.title}"`, "tip");
   };
 
   const handleUploadSources = async (fileList: FileList) => {
@@ -518,9 +569,13 @@ export function TutorWorkspace() {
       messages: [...session.messages, userMsg],
     };
     await persistSession(withUser);
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setStreamingReply("");
     setBusy(true);
     try {
-      const { reply, citations } = await runTutorChatTurn({
+      const { reply, citations, summary, summarizedCount } = await runTutorChatTurn({
         workspace: activeWs,
         stage: targetStage,
         userPrompt: raw,
@@ -528,6 +583,10 @@ export function TutorWorkspace() {
         nodes,
         lessonPlan: session.lessonPlan,
         history: withUser.messages,
+        sessionSummary: session.summary,
+        summarizedCount: session.summarizedCount,
+        onToken: (partial) => setStreamingReply(partial),
+        signal: ctrl.signal,
       });
       const assistantMsg: TutorMessage = {
         id: uid(),
@@ -538,11 +597,55 @@ export function TutorWorkspace() {
       };
       await persistSession({
         ...withUser,
+        summary: summary ?? withUser.summary,
+        summarizedCount: summarizedCount ?? withUser.summarizedCount,
         messages: [...withUser.messages, assistantMsg],
       });
     } catch (e) {
-      strobiSay(e instanceof Error ? e.message : "Tutor could not reply", "error");
+      if (!(e instanceof DOMException && e.name === "AbortError")) {
+        strobiSay(e instanceof Error ? e.message : "Tutor could not reply", "error");
+      } else {
+        strobiSay("Generation stopped", "tip");
+      }
     } finally {
+      setStreamingReply("");
+      setBusy(false);
+    }
+  };
+
+  const handleExplainCode = async (shorterApproach: boolean) => {
+    if (!activeWs || !session || busy) return;
+    const label = shorterApproach ? "Suggest a shorter, cleaner code approach." : "Explain the attached code line-by-line.";
+    const userMsg: TutorMessage = { id: uid(), role: "user", content: label, timestamp: Date.now() };
+    const withUser: TutorSession = { ...session, messages: [...session.messages, userMsg] };
+    await persistSession(withUser);
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setStreamingReply("");
+    setBusy(true);
+    try {
+      const { reply, citations } = await explainAttachedCode({
+        workspace: activeWs,
+        chunks,
+        shorterApproach,
+        onToken: (partial) => setStreamingReply(partial),
+        signal: ctrl.signal,
+      });
+      const assistantMsg: TutorMessage = {
+        id: uid(),
+        role: "assistant",
+        content: reply,
+        timestamp: Date.now(),
+        citations,
+      };
+      await persistSession({ ...withUser, messages: [...withUser.messages, assistantMsg] });
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === "AbortError")) {
+        strobiSay(e instanceof Error ? e.message : "Could not analyze attached code", "error");
+      }
+    } finally {
+      setStreamingReply("");
       setBusy(false);
     }
   };
@@ -634,38 +737,85 @@ export function TutorWorkspace() {
         )}
 
         <div className="scroll-thin min-h-0 flex-1 space-y-1">
-          {workspaces.map((w) => (
-            <div
-              key={w.id}
-              className={`flex items-center rounded-2xl px-2.5 py-1.5 transition ${
-                w.id === activeId ? "bg-lime text-ink" : "hover:bg-soft"
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => setActiveId(w.id)}
-                className="min-w-0 flex-1 text-left"
+          {workspaces.map((w) =>
+            editingWsId === w.id ? (
+              <form
+                key={w.id}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void saveEditedWorkspace(w);
+                }}
+                className="space-y-1.5 rounded-2xl border border-border-strong bg-surface p-2"
               >
-                <p className="truncate text-xs font-extrabold">{w.title}</p>
-                <p className="truncate text-[10px] opacity-75">{w.subject}</p>
-              </button>
-              {workspaces.length > 1 && (
+                <input
+                  autoFocus
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  placeholder="Workspace title"
+                  aria-label="Edit workspace title"
+                  className="w-full rounded-full border border-line bg-surface-2 px-2.5 py-1 text-xs"
+                />
+                <input
+                  value={editSubject}
+                  onChange={(e) => setEditSubject(e.target.value)}
+                  placeholder="Subject"
+                  aria-label="Edit workspace subject"
+                  className="w-full rounded-full border border-line bg-surface-2 px-2.5 py-1 text-xs"
+                />
+                <div className="flex items-center justify-end gap-1">
+                  <button
+                    type="button"
+                    aria-label="Cancel edit"
+                    onClick={() => setEditingWsId(null)}
+                    className="btn btn-xs btn-icon"
+                  >
+                    <X size={12} />
+                  </button>
+                  <button type="submit" aria-label="Save workspace" className="btn btn-xs btn-lime inline-flex items-center gap-1">
+                    <Check size={12} /> Save
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div
+                key={w.id}
+                className={`group flex items-center gap-1 rounded-2xl px-2.5 py-1.5 transition ${
+                  w.id === activeId ? "bg-lime text-ink" : "hover:bg-soft"
+                }`}
+              >
                 <button
                   type="button"
-                  aria-label={`Delete ${w.title}`}
-                  onClick={async () => {
-                    await tutorStore.deleteWorkspace(w.id);
-                    const next = workspaces.filter((x) => x.id !== w.id);
-                    setWorkspaces(next);
-                    if (activeId === w.id) setActiveId(next[0]?.id ?? null);
+                  onClick={() => setActiveId(w.id)}
+                  className="min-w-0 flex-1 text-left"
+                >
+                  <p className="truncate text-xs font-extrabold">{w.title}</p>
+                  <p className="truncate text-[10px] opacity-75">{w.subject}</p>
+                </button>
+                <button
+                  type="button"
+                  title={`Rename ${w.title}`}
+                  aria-label={`Rename ${w.title}`}
+                  onClick={() => {
+                    setEditingWsId(w.id);
+                    setEditTitle(w.title);
+                    setEditSubject(w.subject);
                   }}
+                  className="p-1 opacity-60 hover:opacity-100"
+                >
+                  <PencilSimple size={13} />
+                </button>
+                <button
+                  type="button"
+                  title={`Delete ${w.title}`}
+                  aria-label={`Delete ${w.title}`}
+                  onClick={() => void deleteWorkspaceById(w)}
                   className="p-1 opacity-60 hover:text-danger hover:opacity-100"
                 >
                   <Trash size={13} />
                 </button>
-              )}
-            </div>
-          ))}
+              </div>
+            )
+          )}
         </div>
 
         {/* Ingestion & Exporters */}
@@ -968,19 +1118,29 @@ export function TutorWorkspace() {
                               {c.sourceFileName}
                             </Link>
                           ) : (
-                            <span
+                            <button
                               key={c.chunkId}
-                              title={c.excerpt}
-                              className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-bold text-muted"
+                              type="button"
+                              onClick={() => setActiveCitation(c)}
+                              title="Inspect source excerpt"
+                              className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] font-bold text-muted hover:bg-lime hover:text-ink transition cursor-pointer"
                             >
                               {c.sourceFileName} p.{c.pageNumber}
-                            </span>
+                            </button>
                           )
                         )}
                       </div>
                     )}
                   </div>
                 ))
+              )}
+              {busy && streamingReply && (
+                <div className="mr-6 rounded-2xl border border-border-strong bg-surface p-3 text-xs">
+                  <div className="mb-1 flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-muted">
+                    <Sparkle size={12} weight="fill" className="text-primary" /> Strobi · Streaming…
+                  </div>
+                  <MarkdownView source={streamingReply} className="prose-sq text-xs" />
+                </div>
               )}
             </div>
 
@@ -1001,18 +1161,18 @@ export function TutorWorkspace() {
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void handleSendTutorPrompt("Explain the attached code clearly line by line.")}
+                        onClick={() => void handleExplainCode(false)}
                         className="chip !min-h-7 text-[11px] font-bold bg-surface"
                       >
-                        Explain code
+                        Line-by-Line Table
                       </button>
                       <button
                         type="button"
                         disabled={busy}
-                        onClick={() => void handleSendTutorPrompt("Suggest a smaller, cleaner code approach for the attached code.")}
+                        onClick={() => void handleExplainCode(true)}
                         className="chip !min-h-7 text-[11px] font-bold bg-surface"
                       >
-                        Shorter code approach
+                        Shorter Code
                       </button>
                     </>
                   )}
@@ -1056,15 +1216,27 @@ export function TutorWorkspace() {
                   placeholder={`Ask in ${STAGE_LABELS[mainStage]} mode (e.g. "Teach topic 1", "Explain the code", "Suggest a smaller approach")…`}
                   className="min-w-0 flex-1 resize-none bg-transparent px-2 py-1 text-xs text-fg placeholder:text-muted focus:outline-none"
                 />
-                <button
-                  type="submit"
-                  disabled={busy || !chatPrompt.trim()}
-                  aria-label="Send prompt"
-                  className="btn btn-lime btn-sm !min-h-9 shrink-0 px-3.5"
-                >
-                  <PaperPlaneTilt size={15} weight="fill" />
-                  Send
-                </button>
+                {busy ? (
+                  <button
+                    type="button"
+                    onClick={() => abortRef.current?.abort()}
+                    aria-label="Stop generation"
+                    className="btn btn-sm !min-h-9 shrink-0 px-3 bg-[var(--danger)] text-white"
+                  >
+                    <StopCircle size={15} weight="fill" />
+                    Stop
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!chatPrompt.trim()}
+                    aria-label="Send prompt"
+                    className="btn btn-lime btn-sm !min-h-9 shrink-0 px-3.5"
+                  >
+                    <PaperPlaneTilt size={15} weight="fill" />
+                    Send
+                  </button>
+                )}
               </form>
             </div>
           </div>
@@ -1408,6 +1580,20 @@ export function TutorWorkspace() {
         ]}
       />
       <ByokSettingsModal open={byokOpen} onClose={() => setByokOpen(false)} />
+      <Modal
+        open={activeCitation !== null}
+        onClose={() => setActiveCitation(null)}
+        title={activeCitation ? `${activeCitation.sourceFileName} · p.${activeCitation.pageNumber}` : "Source Excerpt"}
+      >
+        {activeCitation && (
+          <div className="space-y-2.5 text-xs">
+            <p className="font-extrabold text-fg">{activeCitation.sectionTitle}</p>
+            <p className="rounded-2xl border border-line bg-surface-2 p-3 leading-relaxed text-fg whitespace-pre-wrap">
+              {activeCitation.excerpt}
+            </p>
+          </div>
+        )}
+      </Modal>
     </PageFrame>
   );
 }

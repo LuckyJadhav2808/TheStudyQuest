@@ -127,6 +127,8 @@ export interface TutorSession {
   stage: TutorStage;
   lessonPlan: LessonPlanStep[];
   messages: TutorMessage[];
+  summary?: string;
+  summarizedCount?: number;
   updatedAt: number;
 }
 

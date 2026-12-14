@@ -52,8 +52,49 @@ export class HttpStatusError extends Error {
   }
 }
 
+const COOLDOWN_MS = 60_000;
+const providerCooldowns = new Map<string, number>();
+
+function slotKey(slot: ModelSlotConfig): string {
+  return `${slot.provider}:${slot.model}`;
+}
+
+export function isSlotCoolingDown(slot: ModelSlotConfig): boolean {
+  const until = providerCooldowns.get(slotKey(slot));
+  if (!until) return false;
+  if (Date.now() >= until) {
+    providerCooldowns.delete(slotKey(slot));
+    return false;
+  }
+  return true;
+}
+
+function markSlotCooldown(slot: ModelSlotConfig): void {
+  providerCooldowns.set(slotKey(slot), Date.now() + COOLDOWN_MS);
+}
+
+function combineSignals(a?: AbortSignal, b?: AbortSignal): AbortSignal | undefined {
+  if (!a) return b;
+  if (!b) return a;
+  if (typeof AbortSignal !== "undefined" && "any" in AbortSignal) {
+    return (AbortSignal as unknown as { any: (signals: AbortSignal[]) => AbortSignal }).any([a, b]);
+  }
+  const ctrl = new AbortController();
+  const abort = () => ctrl.abort();
+  if (a.aborted || b.aborted) ctrl.abort();
+  else {
+    a.addEventListener("abort", abort, { once: true });
+    b.addEventListener("abort", abort, { once: true });
+  }
+  return ctrl.signal;
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException ? err.name === "AbortError" : err instanceof Error && err.name === "AbortError";
+}
+
 export function isRetryableStatus(status: number): boolean {
-  return status === 429 || status === 503 || status === 502;
+  return status === 429 || status === 503 || status === 502 || status === 504;
 }
 
 export function extractJsonBlock<T>(text: string): T | null {
@@ -82,16 +123,56 @@ export function extractJsonBlock<T>(text: string): T | null {
   }
 }
 
+async function readOpenAiSse(
+  res: Response,
+  onToken: (partial: string) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  let full = "";
+  while (true) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith("data:")) continue;
+      const payload = trimmed.slice(5).trim();
+      if (payload === "[DONE]") return full;
+      try {
+        const parsed = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> };
+        const chunk = parsed.choices?.[0]?.delta?.content;
+        if (chunk) {
+          full += chunk;
+          onToken(full);
+        }
+      } catch {
+        /* ignore partial SSE frames */
+      }
+    }
+  }
+  return full;
+}
+
 async function callProvider(
   slot: ModelSlotConfig,
   cfg: LlmRouterConfig,
   prompt: string,
   system: string,
-  jsonMode: boolean
+  jsonMode: boolean,
+  onToken?: (partial: string) => void,
+  signal?: AbortSignal
 ): Promise<string> {
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const provider: ByokProvider = slot.provider;
   if (provider === "studyquest") {
-    // Try server /api/ai/chat first if configured in env, otherwise fall back to askAI with a hard timeout race
+    // Try server /api/ai/chat (NVIDIA NIM deepseek-ai/deepseek-v4-flash-0731 fallback) first, streaming text chunks
     try {
       const apiRes = await fetch("/api/ai/chat", {
         method: "POST",
@@ -99,24 +180,43 @@ async function callProvider(
         body: JSON.stringify({
           messages: [{ role: "user", content: prompt }],
           system,
-          provider: "google",
-          model: "gemini-2.5-flash",
+          provider: "nvidia",
+          model: "deepseek-ai/deepseek-v4-flash-0731",
         }),
-        signal: AbortSignal.timeout(10000),
+        signal: combineSignals(signal, AbortSignal.timeout(25000)),
       });
       if (apiRes.ok) {
-        return await apiRes.text();
+        if (onToken && apiRes.body) {
+          const reader = apiRes.body.getReader();
+          const decoder = new TextDecoder();
+          let full = "";
+          while (true) {
+            if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+            const { done, value } = await reader.read();
+            if (done) break;
+            full += decoder.decode(value, { stream: true });
+            onToken(full);
+          }
+          if (full.trim()) return full;
+        } else {
+          const txt = await apiRes.text();
+          onToken?.(txt);
+          if (txt.trim()) return txt;
+        }
       }
-    } catch {
+    } catch (err) {
+      if (isAbortError(err) && signal?.aborted) throw err;
       /* fall back to StudyQuest local/Puter AI */
     }
-    const timeoutMs = 6000;
-    return Promise.race([
-      askAI(prompt, system, undefined, AbortSignal.timeout(timeoutMs)),
+    const timeoutMs = 8000;
+    const out = await Promise.race([
+      askAI(prompt, system, undefined, combineSignals(signal, AbortSignal.timeout(timeoutMs))),
       new Promise<string>((_, reject) =>
         setTimeout(() => reject(new HttpStatusError(504, "StudyQuest local AI timed out")), timeoutMs)
       ),
     ]);
+    onToken?.(out);
+    return out;
   }
 
   if (provider === "puter") {
@@ -124,22 +224,29 @@ async function callProvider(
     if (!status.signedIn) {
       throw new HttpStatusError(401, "Puter Cloud AI not signed in");
     }
-    return streamPuterChat(
+    const out = await streamPuterChat(
       [
         { role: "system", content: system },
         { role: "user", content: prompt },
       ],
       { model: slot.model || "gemini-2.5-flash" }
     );
+    onToken?.(out);
+    return out;
   }
 
   if (provider === "google") {
     const apiKey = cfg.keys.google.trim();
-    if (!apiKey) return askAI(prompt, system);
+    if (!apiKey) {
+      const out = await askAI(prompt, system, undefined, signal);
+      onToken?.(out);
+      return out;
+    }
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(slot.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
+      signal,
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: system }] },
         contents: [{ role: "user", parts: [{ text: prompt }] }],
@@ -153,25 +260,34 @@ async function callProvider(
     const data = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
-    return data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+    const out = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("") ?? "";
+    onToken?.(out);
+    return out;
   }
 
   if (provider === "openrouter" || provider === "groq") {
     const apiKey = provider === "openrouter" ? cfg.keys.openrouter.trim() : cfg.keys.groq.trim();
-    if (!apiKey) return askAI(prompt, system);
+    if (!apiKey) {
+      const out = await askAI(prompt, system, undefined, signal);
+      onToken?.(out);
+      return out;
+    }
     const endpoint =
       provider === "openrouter"
         ? "https://openrouter.ai/api/v1/chat/completions"
         : "https://api.groq.com/openai/v1/chat/completions";
+    const wantsStream = Boolean(onToken && !jsonMode);
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${apiKey}`,
       },
+      signal,
       body: JSON.stringify({
         model: slot.model,
         temperature: 0.3,
+        stream: wantsStream,
         messages: [
           { role: "system", content: system },
           { role: "user", content: prompt },
@@ -180,10 +296,15 @@ async function callProvider(
       }),
     });
     if (!res.ok) throw new HttpStatusError(res.status, `${provider} HTTP ${res.status}`);
+    if (wantsStream && res.headers.get("content-type")?.includes("text/event-stream")) {
+      return readOpenAiSse(res, onToken!, signal);
+    }
     const data = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    return data.choices?.[0]?.message?.content ?? "";
+    const out = data.choices?.[0]?.message?.content ?? "";
+    onToken?.(out);
+    return out;
   }
 
   // Ollama local server
@@ -191,6 +312,7 @@ async function callProvider(
   const res = await fetch(`${base}/api/chat`, {
     method: "POST",
     headers: { "content-type": "application/json" },
+    signal,
     body: JSON.stringify({
       model: slot.model || "llama3.2",
       stream: false,
@@ -203,7 +325,9 @@ async function callProvider(
   });
   if (!res.ok) throw new HttpStatusError(res.status, `Ollama HTTP ${res.status}`);
   const data = (await res.json()) as { message?: { content?: string } };
-  return data.message?.content ?? "";
+  const out = data.message?.content ?? "";
+  onToken?.(out);
+  return out;
 }
 
 export async function routeCompletion(opts: {
@@ -212,18 +336,30 @@ export async function routeCompletion(opts: {
   system: string;
   jsonMode?: boolean;
   config?: LlmRouterConfig;
+  onToken?: (partial: string) => void;
+  signal?: AbortSignal;
 }): Promise<{ text: string; providerUsed: string }> {
   const cfg = opts.config ?? loadLlmRouterConfig();
   const primary = opts.tier === "strong" ? cfg.strong : cfg.fast;
+
+  if (isSlotCoolingDown(primary) && primary.provider !== cfg.fallback.provider) {
+    const text = await callProvider(cfg.fallback, cfg, opts.prompt, opts.system, Boolean(opts.jsonMode), opts.onToken, opts.signal);
+    return { text, providerUsed: `fallback:${cfg.fallback.provider}` };
+  }
+
   try {
-    const text = await callProvider(primary, cfg, opts.prompt, opts.system, Boolean(opts.jsonMode));
+    const text = await callProvider(primary, cfg, opts.prompt, opts.system, Boolean(opts.jsonMode), opts.onToken, opts.signal);
     return { text, providerUsed: `${primary.provider}:${primary.model}` };
   } catch (err) {
+    if (isAbortError(err) && opts.signal?.aborted) throw err;
+    if (err instanceof HttpStatusError && isRetryableStatus(err.status)) {
+      markSlotCooldown(primary);
+    }
     const shouldFallback =
       (err instanceof HttpStatusError && isRetryableStatus(err.status)) ||
       primary.provider !== "studyquest";
     if (!shouldFallback) throw err;
-    const text = await callProvider(cfg.fallback, cfg, opts.prompt, opts.system, Boolean(opts.jsonMode));
+    const text = await callProvider(cfg.fallback, cfg, opts.prompt, opts.system, Boolean(opts.jsonMode), opts.onToken, opts.signal);
     return { text, providerUsed: `fallback:${cfg.fallback.provider}` };
   }
 }
@@ -233,13 +369,42 @@ export async function routeJson<T>(opts: {
   prompt: string;
   system: string;
   config?: LlmRouterConfig;
+  signal?: AbortSignal;
+  validate?: (val: unknown) => val is T;
+  schemaHint?: string;
 }): Promise<{ data: T | null; raw: string; providerUsed: string }> {
   const { text, providerUsed } = await routeCompletion({ ...opts, jsonMode: true });
-  return {
-    data: extractJsonBlock<T>(text),
-    raw: text,
-    providerUsed,
-  };
+  const parsed = extractJsonBlock<unknown>(text);
+  const valid = parsed !== null && (!opts.validate || opts.validate(parsed));
+  if (valid) {
+    return { data: parsed as T, raw: text, providerUsed };
+  }
+
+  // 1-shot fast repair pass before falling back
+  if (!opts.signal?.aborted && text.trim().length > 0) {
+    try {
+      const repairPrompt = `Fix ONLY the JSON syntax and structure so it is strictly valid JSON${
+        opts.schemaHint ? ` matching:\n${opts.schemaHint}` : ""
+      }.\nReturn ONLY valid JSON.\n\nMalformed output:\n${text.slice(0, 2600)}`;
+      const repaired = await routeCompletion({
+        tier: "fast",
+        system: "You are a strict JSON repair utility. Output valid JSON only.",
+        prompt: repairPrompt,
+        jsonMode: true,
+        config: opts.config,
+        signal: opts.signal,
+      });
+      const repairedParsed = extractJsonBlock<unknown>(repaired.text);
+      const repairedValid = repairedParsed !== null && (!opts.validate || opts.validate(repairedParsed));
+      if (repairedValid) {
+        return { data: repairedParsed as T, raw: repaired.text, providerUsed: `${repaired.providerUsed}+repaired` };
+      }
+    } catch {
+      /* ignore repair failure and return null */
+    }
+  }
+
+  return { data: null, raw: text, providerUsed };
 }
 
 /** Optional client-side embedding via Google or Ollama; returns undefined when offline/unconfigured (falls back to 128-dim local hashing). */

@@ -47,6 +47,9 @@ Extract 5 to 8 core concepts and their prerequisite links. Return ONLY valid JSO
     tier: "fast",
     system: "You are a curriculum graph extractor. Output strict JSON only.",
     prompt,
+    schemaHint: '{ "concepts": [{ "id": "slug", "label": "Name", "summary": "..." }], "edges": [{ "from": "a", "to": "b", "relation": "prerequisite" }] }',
+    validate: (v): v is { concepts?: Array<{ id: string; label: string; summary: string }>; edges?: Array<{ from: string; to: string; relation?: "prerequisite" | "related" | "implements" }> } =>
+      Boolean(v && typeof v === "object" && Array.isArray((v as { concepts?: unknown }).concepts)),
   });
 
   const rawConcepts = data?.concepts?.length
@@ -449,11 +452,52 @@ Grade 0-100 against the rubric. Return ONLY valid JSON:
   };
 }
 
+/** Strips fabricated [p.X] page citations not present in the retrieved chunks. */
+export function filterGroundedCitations(reply: string, citations: Citation[]): { cleanReply: string; grounded: Citation[] } {
+  if (citations.length === 0) return { cleanReply: reply, grounded: [] };
+  const validPages = new Set(citations.map((c) => c.pageNumber));
+  const cleanReply = reply.replace(/\[([^\]]*?)\bp\.?\s*(\d+)([^\]]*?)\]/gi, (full, pre: string, pageStr: string, post: string) => {
+    const p = Number(pageStr);
+    if (validPages.has(p)) return full;
+    const trimmed = `${pre}${post}`.replace(/[·—,\s]+$/g, "").trim();
+    return trimmed ? `[${trimmed}]` : "";
+  });
+  return { cleanReply, grounded: citations };
+}
+
+/** Compresses older conversation turns into a compact rolling summary when history grows past 6 turns. */
+export async function maybeSummarizeSession(
+  history: TutorMessage[],
+  existingSummary = "",
+  summarizedCount = 0,
+  signal?: AbortSignal
+): Promise<{ summary: string; summarizedCount: number }> {
+  const KEEP_RECENT = 4;
+  if (history.length - KEEP_RECENT - summarizedCount < 4) {
+    return { summary: existingSummary, summarizedCount };
+  }
+  const cutoff = history.length - KEEP_RECENT;
+  const slice = history.slice(summarizedCount, cutoff);
+  const transcript = slice.map((m) => `${m.role === "user" ? "Student" : "Tutor"}: ${m.content.slice(0, 260)}`).join("\n");
+  try {
+    const res = await routeCompletion({
+      tier: "fast",
+      system: "Summarize this tutoring exchange in <= 80 words, preserving mastered topics, misconceptions, and open questions.",
+      prompt: `${existingSummary ? `Prior summary: ${existingSummary}\n\n` : ""}New turns:\n${transcript}`,
+      signal,
+    });
+    return { summary: res.text.trim() || existingSummary, summarizedCount: cutoff };
+  } catch {
+    return { summary: existingSummary, summarizedCount };
+  }
+}
+
 /** DeepTutor Dual-Loop Smart Solver: Pass 1 (fast Analysis Loop) -> Pass 2 (strong Solve & Verify Loop). */
 export async function runDualLoopSolver(
   workspace: StudyWorkspace,
   problem: string,
-  chunks: KnowledgeChunk[]
+  chunks: KnowledgeChunk[],
+  opts?: { onToken?: (partial: string) => void; signal?: AbortSignal }
 ): Promise<SolverTraceResult> {
   const [{ contextText, citations }, symbolicMath] = await Promise.all([
     retrieveCombinedContext(problem, chunks, 4),
@@ -468,30 +512,32 @@ export async function runDualLoopSolver(
       system: "You are DeepTutor's Analysis Loop (Investigate -> Note). Identify given constraints, formulas, knowledge gaps, and a concise solution plan.",
       prompt: `Subject: ${workspace.subject}
 Problem: ${problem}
-${symbolicMath ? `Symbolic Math Check (nerdamer): ${symbolicMath}\n` : ""}Retrieved Citations:
+${symbolicMath ? `Symbolic Math Check (mathSolver): ${symbolicMath}\n` : ""}Retrieved Citations:
 ${contextText || "No local chunks; use first principles."}
 
 Produce structured analysis notes (max 150 words).`,
+      signal: opts?.signal,
     });
     analysisText = analysisRes.text;
-  } catch {
+  } catch (err) {
+    if (opts?.signal?.aborted) throw err;
     analysisText = symbolicMath
       ? `Symbolic check identified: ${symbolicMath}`
       : `Analyzing "${problem}" using retrieved context (${citations.length} citations).`;
   }
 
-  // Pass 2: Solve & Verify Loop (strong tier)
+  // Pass 2: Solve & Verify Loop (strong tier, with verified symbolic math + diagram-first prompt)
   let solutionText = "";
   let verificationText = "";
   try {
     const solveRes = await routeJson<{ solution?: string; verification?: string }>({
       tier: "strong",
       system:
-        "You are DeepTutor's Solve & Check Loop. Solve step-by-step from the analysis notes, verify edge cases/units, and cite [filename p.X] where relevant. Use LaTeX math ($...$ / $$...$$), Markdown tables for comparisons/steps, and ```mermaid diagrams whenever a flowchart or state diagram clarifies the answer. Output strict JSON.",
+        "You are DeepTutor's Solve & Check Loop. Solve step-by-step from the analysis notes, verify edge cases/units, and cite [filename p.X] ONLY from retrieved chunks. Use LaTeX math ($...$ / $$...$$), Markdown tables for comparisons/steps, and ```mermaid diagrams whenever a flowchart or state diagram clarifies the answer. Output strict JSON.",
       prompt: `Problem: ${problem}
 Analysis Notes:
 ${analysisText}
-${symbolicMath ? `Symbolic Verification:\n${symbolicMath}\n` : ""}Context:
+${symbolicMath ? `Verified Symbolic Math Result (treat as ground truth):\n${symbolicMath}\n` : ""}Context:
 ${contextText}
 
 Return ONLY valid JSON:
@@ -499,20 +545,28 @@ Return ONLY valid JSON:
   "solution": "Clean Markdown step-by-step solution with LaTeX math, tables, or mermaid diagrams where helpful",
   "verification": "Edge-case / sanity check summary"
 }`,
+      signal: opts?.signal,
+      schemaHint: '{ "solution": "...", "verification": "..." }',
+      validate: (v): v is { solution?: string; verification?: string } =>
+        Boolean(v && typeof v === "object" && typeof (v as { solution?: unknown }).solution === "string"),
     });
     solutionText = solveRes.data?.solution || solveRes.raw;
     verificationText = solveRes.data?.verification || "";
-  } catch {
+  } catch (err) {
+    if (opts?.signal?.aborted) throw err;
     solutionText = symbolicMath
       ? `### Symbolic Solution\n\n${symbolicMath}\n\n${contextText ? `### Relevant Context\n\n${contextText}` : ""}`
       : `### Analysis & Context\n\n${analysisText}\n\n${contextText ? `### Retrieved Excerpts\n\n${contextText}` : "Configure a BYOK key or sign in to Puter AI in Settings for full step-by-step derivations."}`;
   }
 
+  const { cleanReply, grounded } = filterGroundedCitations(solutionText, citations);
+  opts?.onToken?.(cleanReply);
+
   return {
     analysis: analysisText,
-    solution: solutionText,
+    solution: cleanReply,
     verification: verificationText || (symbolicMath ? "Verified against symbolic math solver." : "Checked boundary conditions and formatting."),
-    citations,
+    citations: grounded,
   };
 }
 
@@ -567,6 +621,9 @@ Generate ${opts.count} practice questions. Return ONLY valid JSON:
     tier: "strong",
     system: "You are an expert exam author. Output strict JSON only.",
     prompt,
+    schemaHint: '{ "title": "...", "totalMarks": 30, "styleSummary": "...", "questions": [{ "id": "q1", "section": "A", "marks": 5, "type": "short_answer", "prompt": "...", "answerKey": "...", "rubric": "..." }] }',
+    validate: (v): v is MimicExamPaper =>
+      Boolean(v && typeof v === "object" && Array.isArray((v as { questions?: unknown }).questions)),
   });
 
   if (data?.questions?.length) {
@@ -600,7 +657,8 @@ const CODE_FILE_RE = /\.(txt|py|js|ts|tsx|jsx|java|cpp|c|cs|go|rs)$/i;
 
 /**
  * Conversational Tutor turn grounded in uploaded theory PDFs + attached code files.
- * Follows the user's explicit stage (PROBE -> TEACH -> PRACTICE -> TEST) and prompt instructions.
+ * Includes rolling session summary, misconception carryover (until mastery >= 80),
+ * diagram-first TEACH prompts, citation grounding, and token streaming.
  */
 export async function runTutorChatTurn(opts: {
   workspace: StudyWorkspace;
@@ -610,10 +668,17 @@ export async function runTutorChatTurn(opts: {
   nodes: ConceptNode[];
   lessonPlan: LessonPlanStep[];
   history: TutorMessage[];
-}): Promise<{ reply: string; citations: Citation[] }> {
-  const { workspace, stage, userPrompt, chunks, nodes, lessonPlan, history } = opts;
+  sessionSummary?: string;
+  summarizedCount?: number;
+  onToken?: (partial: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ reply: string; citations: Citation[]; summary?: string; summarizedCount?: number }> {
+  const { workspace, stage, userPrompt, chunks, nodes, lessonPlan, history, sessionSummary, summarizedCount, onToken, signal } = opts;
 
-  const { chunks: retrieved, citations } = retrieveWorkspaceContext(userPrompt, chunks, 5);
+  const [{ chunks: retrieved, citations }, rolled] = await Promise.all([
+    Promise.resolve(retrieveWorkspaceContext(userPrompt, chunks, 5)),
+    maybeSummarizeSession(history, sessionSummary, summarizedCount, signal),
+  ]);
   const codeChunks = chunks.filter((c) => CODE_FILE_RE.test(c.sourceFileName)).slice(0, 3);
   const combinedChunks = Array.from(new Map([...retrieved, ...codeChunks].map((c) => [c.id, c])).values());
 
@@ -626,9 +691,15 @@ export async function runTutorChatTurn(opts: {
     .sort((a, b) => a.masteryScore - b.masteryScore)
     .map((n) => `${n.label} (${n.masteryScore}%${n.misconceptions.length ? `, gap: ${n.misconceptions[0]}` : ""})`);
 
+  // LearnHarness Misconception Carryover: keep re-testing recorded traps until masteryScore >= 80
+  const activeMisconceptions = nodes
+    .filter((n) => n.masteryScore < 80 && n.misconceptions.length > 0)
+    .flatMap((n) => n.misconceptions.map((m) => `${n.label} (${n.masteryScore}%): ${m}`))
+    .slice(0, 6);
+
   const planTopics = lessonPlan.map((s, i) => `${i + 1}. ${s.title} [${s.status}]`).join(" | ");
   const recentHistory = history
-    .slice(-6)
+    .slice(-4)
     .map((m) => `${m.role === "user" ? "Student" : "Tutor"}: ${m.content.slice(0, 400)}`)
     .join("\n");
 
@@ -636,21 +707,22 @@ export async function runTutorChatTurn(opts: {
     stage === "PROBE"
       ? "You are in PROBE mode. Ask one concise conceptual MCQ question with 4 options (A-D) plus option E) 'I don't know — teach me this' based on the student's prompt or weak topics."
       : stage === "PRACTICE"
-        ? "You are in PRACTICE mode. Give one focused practice question, code-trace, or problem from the uploaded material, or evaluate the student's submitted answer with clear step-by-step feedback."
+        ? "You are in PRACTICE mode. Give one focused practice question, code-trace, or problem from the uploaded material (explicitly targeting any listed past misconceptions), or evaluate the student's submitted answer with clear step-by-step feedback."
         : stage === "TEST"
           ? "You are in TEST mode (exam proctor). Present one exam-level question without hints, or strictly grade the student's submitted answer out of 10 with rubric feedback."
-          : "You are in TEACH mode. Teach topics ONE BY ONE in logical order (prioritizing weak/IDK topics from Probe and the uploaded PDF/syllabus). Explain clearly with intuition, worked examples, KaTeX math ($...$), or Mermaid diagrams where helpful. If code files are attached, explain the code line-by-line clearly; if the student asks for a smaller/shorter approach, provide a concise refactored version and compare it. Stay in TEACH mode and end by asking if they have a question or want the next topic.";
+          : "You are in TEACH mode. Teach topics ONE BY ONE in logical order (prioritizing weak/IDK topics and re-checking any past misconceptions). Always include a concise ```mermaid flowchart or stateDiagram-v2 when explaining algorithms/processes, plus KaTeX math ($...$ / $$...$$) for formulas. If code files are attached, explain the code line-by-line; if asked for a shorter approach, provide a concise refactored version and compare it. End by asking if they have a question or want the next topic.";
 
   const system = `You are StudyQuest's Active AI Tutor for ${workspace.subject} (${workspace.title}).
 ${stageInstruction}
-Always do what the student asks directly and accurately using the uploaded documents and code below.`;
+Only cite [filename p.X] for page numbers present in the retrieved sources below. Always do what the student asks directly.`;
 
   const prompt = `Uploaded sources & code:
 ${contextBlock || "No files uploaded yet — teach from the student's prompt and core principles."}
 
-Weak / priority topics from Probe: ${weakTopics.join("; ") || "None yet"}
+Weak / priority topics: ${weakTopics.join("; ") || "None yet"}
+Past misconceptions to re-test until mastery >= 80%: ${activeMisconceptions.join(" | ") || "None"}
 Lesson order: ${planTopics || "Follow syllabus / prompt order"}
-
+${rolled.summary ? `\nEarlier session summary:\n${rolled.summary}\n` : ""}
 Recent conversation:
 ${recentHistory || "(Start of conversation)"}
 
@@ -660,10 +732,76 @@ Student prompt: ${userPrompt}`;
     tier: stage === "PROBE" ? "fast" : "strong",
     system,
     prompt,
+    onToken,
+    signal,
   });
 
+  const { cleanReply, grounded } = filterGroundedCitations(res.text, citations);
   return {
-    reply: res.text,
-    citations,
+    reply: cleanReply,
+    citations: grounded,
+    summary: rolled.summary,
+    summarizedCount: rolled.summarizedCount,
   };
+}
+
+/** LearnHarness Code-to-Theory Line Mapping + optional Shorter Approach refactor for attached code files. */
+export async function explainAttachedCode(opts: {
+  workspace: StudyWorkspace;
+  chunks: KnowledgeChunk[];
+  fileName?: string;
+  shorterApproach?: boolean;
+  onToken?: (partial: string) => void;
+  signal?: AbortSignal;
+}): Promise<{ reply: string; citations: Citation[] }> {
+  const codeChunks = opts.chunks.filter(
+    (c) => CODE_FILE_RE.test(c.sourceFileName) && (!opts.fileName || c.sourceFileName === opts.fileName)
+  );
+  const targetName = opts.fileName || codeChunks[0]?.sourceFileName || "attached code";
+  const codeBody = codeChunks
+    .slice(0, 4)
+    .map((c) => c.content)
+    .join("\n")
+    .slice(0, 3200);
+
+  const { contextText, citations } = retrieveWorkspaceContext(
+    `${opts.workspace.subject} ${targetName} ${codeBody.slice(0, 240)}`,
+    opts.chunks.filter((c) => !CODE_FILE_RE.test(c.sourceFileName)),
+    3
+  );
+
+  const prompt = opts.shorterApproach
+    ? `File: ${targetName}
+Code:
+\`\`\`
+${codeBody}
+\`\`\`
+Theory context:
+${contextText || "General principles."}
+
+1. Provide a **cleaner, shorter refactored version** of this code while keeping identical behavior.
+2. Add a Markdown comparison table: | Aspect | Original | Shorter Approach | Why It Works |.
+3. Include a concise \`\`\`mermaid flowchart of the algorithm.`
+    : `File: ${targetName}
+Code:
+\`\`\`
+${codeBody}
+\`\`\`
+Theory context:
+${contextText || "General principles."}
+
+Produce:
+1. A **Code-to-Theory Line-by-Line Mapping** Markdown table: | Line(s) | Code | Underlying Theory / Concept | Exam Trap |.
+2. A concise \`\`\`mermaid flowchart showing the execution flow.`;
+
+  const res = await routeCompletion({
+    tier: "strong",
+    system: `You are StudyQuest's Code-to-Theory Lab Tutor for ${opts.workspace.subject}. Be crisp, accurate, and exam-focused.`,
+    prompt,
+    onToken: opts.onToken,
+    signal: opts.signal,
+  });
+
+  const { cleanReply, grounded } = filterGroundedCitations(res.text, citations);
+  return { reply: cleanReply, citations: grounded };
 }
