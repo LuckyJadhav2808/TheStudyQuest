@@ -13,6 +13,7 @@ export const env = createEnv({
     OPENROUTER_API_KEY: optional,
     GEMINI_API_KEY: optional,
     OPENAI_API_KEY: optional,
+    NVIDIA_NIM_API_KEY: optional,
     ADMIN_EMAILS: optional,
   },
   client: {
@@ -31,6 +32,7 @@ export const env = createEnv({
     OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
     GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
+    NVIDIA_NIM_API_KEY: process.env.NVIDIA_NIM_API_KEY,
     ADMIN_EMAILS: process.env.ADMIN_EMAILS,
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,

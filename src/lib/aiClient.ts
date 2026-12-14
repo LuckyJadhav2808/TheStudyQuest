@@ -105,6 +105,42 @@ async function buildTransformerReply(
     }
   }
 
+  // Cloud fallback via server /api/ai/chat (NVIDIA NIM deepseek-ai/deepseek-v4-flash-0731) when online
+  if (typeof navigator !== "undefined" && navigator.onLine) {
+    try {
+      const sysPrompt =
+        system ||
+        "You are StudyQuest's concise study assistant. Format output in clean Markdown directly (no wrapping ```markdown fences).";
+      const userPrompt = contextBlock ? `${clean}${contextBlock}` : clean;
+      const apiRes = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          messages: [{ role: "user", content: userPrompt }],
+          system: sysPrompt,
+          provider: "nvidia",
+          model: "deepseek-ai/deepseek-v4-flash-0731",
+        }),
+        signal,
+      });
+      if (apiRes.ok) {
+        const out = await apiRes.text();
+        if (out.trim()) {
+          onChunk?.(out);
+          const refs = noteHits.length
+            ? `\n\n**From your notes:** ${noteHits.map((h) => `[${h.title}](#peek-note-${h.noteId})`).join(", ")}`
+            : wiki
+              ? `\n\n**Reference:** [${wiki.title}](${wiki.url})`
+              : "";
+          return `${out}${refs}`;
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") throw err;
+      console.warn("[StudyQuest AI] NVIDIA NIM fallback unavailable, using local model:", err);
+    }
+  }
+
   try {
     const out = await runLocalAi(
       contextBlock ? `Question: ${clean}${contextBlock}` : clean,
