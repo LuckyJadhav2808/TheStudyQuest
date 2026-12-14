@@ -902,3 +902,24 @@
 }
 
 @page { @bottom-center { content: counter(page); } }
+
+/* ---------- Connected Arch Frame Shell ---------- */
+.sq-arch-frame {
+  background-color: #12110f;
+  color: #f6f4ee;
+}
+[data-theme="obsidian"] .sq-arch-frame,
+[data-theme="ink"] .sq-arch-frame {
+  background-color: #09090b;
+  color: #f6f4ee;
+}
+.sq-arch-sheet {
+  background-color: var(--canvas);
+  color: var(--fg);
+  box-shadow: 0 2px 24px rgba(0, 0, 0, 0.22);
+}
+[data-theme="obsidian"] .sq-arch-sheet,
+[data-theme="ink"] .sq-arch-sheet {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 4px 28px rgba(0, 0, 0, 0.45);
+}

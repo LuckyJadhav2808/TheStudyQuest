@@ -62,21 +62,21 @@ export function Header() {
   return (
     <header
       style={{ paddingLeft: "var(--gutter, 16px)", paddingRight: "var(--gutter, 16px)" }}
-      className="flex h-14 sm:h-16 shrink-0 items-center justify-between gap-1.5 sm:gap-3 pt-2 pb-1 bg-transparent z-30"
+      className="flex h-13 sm:h-14 shrink-0 items-center justify-between gap-1.5 sm:gap-3 pt-1.5 pb-1.5 bg-transparent text-[#F6F4EE] z-30"
     >
       {/* Left: Avatar + Page Title + conditional subtitle */}
       <div className="min-w-0 flex-1 flex items-center gap-2.5">
-        <SeededAvatar seed={s.avatarSeed || "strobi"} size={32} className="hidden shrink-0 sm:inline-grid" />
+        <SeededAvatar seed={s.avatarSeed || "strobi"} size={30} className="hidden shrink-0 sm:inline-grid" />
         <div className="min-w-0 flex-1 flex items-baseline gap-3">
           <h1
             title={typeof title === "string" ? title : undefined}
-            className="font-display truncate text-base sm:text-2xl font-extrabold text-fg leading-tight"
+            className="font-display truncate text-base sm:text-xl font-extrabold text-[#F6F4EE] leading-tight"
             suppressHydrationWarning
           >
             {isHome ? "Today" : title}
           </h1>
           {subtitle && (
-            <span className="hidden shrink-0 md:[@media(min-height:800px)]:inline-block truncate text-xs text-muted font-medium" suppressHydrationWarning>
+            <span className="hidden shrink-0 md:[@media(min-height:800px)]:inline-block truncate text-xs text-[#F6F4EE]/60 font-medium" suppressHydrationWarning>
               {subtitle}
             </span>
           )}
@@ -86,7 +86,7 @@ export function Header() {
       {/* Right: Actions, Stat Chips, and Tooltip Buttons */}
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
         {ui.pageHeader?.actions && (
-          <div className="hidden sm:flex items-center gap-1.5 mr-1">
+          <div className="hidden sm:flex items-center gap-1.5 mr-1 text-fg">
             {ui.pageHeader.actions}
           </div>
         )}
@@ -100,7 +100,7 @@ export function Header() {
 
         {/* Streak chip - single source of truth from useGame */}
         <span
-          className="chip hidden sm:inline-flex"
+          className="chip hidden sm:inline-flex !bg-white/10 !border-white/15 !text-[#F6F4EE]"
           title={`Active Streak: ${g.streak} days`}
           aria-label={`${g.streak} day streak`}
         >
@@ -123,13 +123,13 @@ export function Header() {
         {/* Level / XP with thin progress arc (hidden on mobile when live timer chip is active so title never truncates) */}
         <span
           data-tour="xp-chip"
-          className={`chip !px-2.5 sm:!px-3 transition-transform duration-300 ${showMobileTimer ? "hidden sm:inline-flex" : "inline-flex"} ${xpPulse ? "scale-110 bg-primary text-on-primary" : ""}`}
+          className={`chip !px-2.5 sm:!px-3 !bg-white/10 !border-white/15 !text-[#F6F4EE] transition-transform duration-300 ${showMobileTimer ? "hidden sm:inline-flex" : "inline-flex"} ${xpPulse ? "scale-110 !bg-primary !text-on-primary" : ""}`}
           title={`${lp.into}/${lp.need} XP to level ${lp.level + 1} (${g.xp.toLocaleString()} total XP)`}
           aria-label={`Level ${lp.level}, ${g.xp} XP`}
         >
           <span className="relative grid size-5 place-items-center shrink-0">
             <svg viewBox="0 0 24 24" className="absolute inset-0 size-full -rotate-90" aria-hidden>
-              <circle cx="12" cy="12" r="10" fill="none" stroke="color-mix(in srgb, var(--fg) 15%, transparent)" strokeWidth="2.5" />
+              <circle cx="12" cy="12" r="10" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2.5" />
               <circle
                 cx="12"
                 cy="12"
@@ -146,12 +146,12 @@ export function Header() {
             <Lightning size={11} weight="fill" className="text-violet relative z-10" />
           </span>
           <span className="num font-bold">Lv <NumberFlow value={lp.level} /></span>
-          <span className="num hidden text-muted sm:inline text-xs"><NumberFlow value={g.xp} /> XP</span>
+          <span className="num hidden text-[#F6F4EE]/70 sm:inline text-xs"><NumberFlow value={g.xp} /> XP</span>
         </span>
 
         {/* Coins (hidden on mobile when timer pill is active so page title never truncates) */}
         <span
-          className={`chip !px-2.5 sm:!px-3 ${showMobileTimer ? "hidden sm:inline-flex" : "inline-flex"}`}
+          className={`chip !px-2.5 sm:!px-3 !bg-white/10 !border-white/15 !text-[#F6F4EE] ${showMobileTimer ? "hidden sm:inline-flex" : "inline-flex"}`}
           title={`${g.coins.toLocaleString()} Coins`}
           aria-label={`${g.coins} coins`}
         >
@@ -165,7 +165,7 @@ export function Header() {
           return (
             <button
               type="button"
-              className="btn btn-icon btn-ghost border-0 inline-flex hover:bg-soft"
+              className="btn btn-icon btn-ghost border-0 inline-flex text-[#F6F4EE]/85 hover:bg-white/12 hover:text-white"
               aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
               title={isDark ? "Light mode" : "Dark mode"}
               onClick={(e) => switchThemeWithRipple(isDark ? "pastel" : "obsidian", e)}
@@ -176,7 +176,7 @@ export function Header() {
         })()}
 
         <button
-          className="btn btn-icon btn-ghost hidden border-0 sm:inline-flex hover:bg-soft"
+          className="btn btn-icon btn-ghost hidden border-0 sm:inline-flex text-[#F6F4EE]/85 hover:bg-white/12 hover:text-white"
           aria-label="Open companions (Pets)"
           title="Companions (Pets)"
           onClick={() => ui.set({ companion: true })}
@@ -187,18 +187,18 @@ export function Header() {
         <button
           data-tour="command-palette"
           type="button"
-          className="hidden md:inline-flex items-center gap-2 rounded-full border border-line bg-surface/85 px-3.5 py-1.5 text-[13px] font-medium text-muted shadow-2xs transition hover:border-border-strong hover:text-fg"
+          className="hidden md:inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-[13px] font-medium text-[#F6F4EE]/80 shadow-2xs transition hover:border-white/30 hover:bg-white/15 hover:text-white"
           aria-label="Search anything (Ctrl+K)"
           title="Command Palette (Ctrl+K)"
           onClick={() => ui.set({ palette: true })}
         >
           <MagnifyingGlass size={15} weight="bold" />
           <span>Search anything…</span>
-          <kbd className="ml-1 rounded-full bg-soft px-1.5 py-0.5 font-mono text-[11px] font-bold text-muted">⌘K</kbd>
+          <kbd className="ml-1 rounded-full bg-white/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-[#F6F4EE]">⌘K</kbd>
         </button>
 
         <button
-          className="btn btn-icon btn-ghost hidden border-0 sm:inline-flex md:hidden hover:bg-soft"
+          className="btn btn-icon btn-ghost hidden border-0 sm:inline-flex md:hidden text-[#F6F4EE]/85 hover:bg-white/12 hover:text-white"
           aria-label="Open command palette (Ctrl+K)"
           title="Command Palette (Ctrl+K)"
           onClick={() => ui.set({ palette: true })}
@@ -208,7 +208,7 @@ export function Header() {
 
         <button
           type="button"
-          className="btn btn-icon btn-ghost border-0 inline-flex sm:hidden hover:bg-soft"
+          className="btn btn-icon btn-ghost border-0 inline-flex sm:hidden text-[#F6F4EE]/85 hover:bg-white/12 hover:text-white"
           aria-label="All pages"
           title="All pages"
           onClick={() => ui.set({ launcher: "all" })}

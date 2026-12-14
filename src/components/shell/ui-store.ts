@@ -12,6 +12,8 @@ export interface PageHeaderInfo {
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
   actions?: React.ReactNode;
+  rightTools?: React.ReactNode;
+  bottomStatus?: React.ReactNode;
 }
 
 interface UIState {

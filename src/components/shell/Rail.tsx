@@ -50,7 +50,7 @@ export function Rail() {
         layoutId="rail-active-notch"
         transition={snappy}
         aria-hidden
-        className="pointer-events-none absolute inset-y-0 left-0 -right-[9px] rounded-l-full"
+        className="pointer-events-none absolute inset-y-0 left-0 -right-[8px] rounded-l-full"
         style={{ backgroundColor: "var(--rail-notch, var(--canvas))" }}
       >
         <svg className="pointer-events-none absolute -top-3.5 right-0 size-3.5" viewBox="0 0 14 14" fill="none">
@@ -109,25 +109,23 @@ export function Rail() {
   };
 
   return (
-    <nav aria-label="Primary" className="relative z-[70] hidden w-[84px] shrink-0 p-3 pr-0 sm:block sm:py-4 sm:pl-4">
-      <div className="flex h-full w-[68px] flex-col items-center justify-between rounded-full bg-surface-inverse px-2 py-3 shadow-[inset_-1px_0_0_rgba(255,255,255,0.08)] border border-line">
-        {/* Top: Strobi docked at top of rail */}
-        <div className="shrink-0">
-          <StrobiRailButton />
-        </div>
+    <nav aria-label="Primary" className="relative z-[70] hidden w-[68px] shrink-0 sm:flex flex-col items-center justify-between px-2 py-2">
+      {/* Top: Strobi docked at top of rail */}
+      <div className="shrink-0">
+        <StrobiRailButton />
+      </div>
 
-        {/* Middle: Main navigation items */}
-        <div
-          style={{ gap: "clamp(4px, 1vh, 12px)" }}
-          className="no-scrollbar flex flex-col items-center justify-center w-full"
-        >
-          {mainGroups.map((g) => renderItem(g))}
-        </div>
+      {/* Middle: Main navigation items */}
+      <div
+        style={{ gap: "clamp(4px, 1vh, 12px)" }}
+        className="no-scrollbar flex flex-col items-center justify-center w-full"
+      >
+        {mainGroups.map((g) => renderItem(g))}
+      </div>
 
-        {/* Bottom: Settings */}
-        <div className="shrink-0">
-          {settingsGroup && renderItem(settingsGroup)}
-        </div>
+      {/* Bottom: Settings */}
+      <div className="shrink-0 w-full">
+        {settingsGroup && renderItem(settingsGroup)}
       </div>
     </nav>
   );
