@@ -1,6 +1,6 @@
 "use client";
 import { create } from "zustand";
-import { normalizePyResult, type PyResult } from "./result";
+import { createStdinReader, normalizePyResult, type PyResult } from "./result";
 
 export type { PyResult };
 interface KState {
@@ -103,12 +103,115 @@ export function bootKernel(): Promise<void> {
   return booting;
 }
 
-export async function runPython(code: string, stdin?: string): Promise<PyResult> {
-  await bootKernel();
+interface MainPyodide {
+  runPythonAsync: (code: string) => Promise<unknown>;
+  runPython: (code: string) => unknown;
+  loadPackagesFromImports: (code: string) => Promise<void>;
+  setStdout: (o: { batched: (s: string) => void }) => void;
+  setStderr: (o: { batched: (s: string) => void }) => void;
+  setStdin?: (o: { stdin: () => string | null }) => void;
+  FS: { writeFile: (p: string, d: string | Uint8Array) => void };
+}
+
+let mainThreadPy: Promise<MainPyodide> | null = null;
+let useMainThreadFallback = false;
+
+function loadScript(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.async = true;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(`Failed to load ${src}`));
+    document.head.appendChild(s);
+  });
+}
+
+async function getMainThreadPyodide(): Promise<MainPyodide> {
+  if (mainThreadPy) return mainThreadPy;
+  mainThreadPy = (async () => {
+    const g = globalThis as typeof globalThis & {
+      loadPyodide?: (o: { indexURL: string }) => Promise<MainPyodide>;
+    };
+    const cdns = [
+      "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/",
+      "https://unpkg.com/pyodide@0.26.4/",
+    ];
+    let loadedCdn = cdns[0];
+    if (typeof g.loadPyodide !== "function") {
+      let lastErr: unknown;
+      for (const cdn of cdns) {
+        try {
+          await loadScript(cdn + "pyodide.js");
+          if (typeof g.loadPyodide === "function") {
+            loadedCdn = cdn;
+            break;
+          }
+        } catch (e) {
+          lastErr = e;
+        }
+      }
+      if (typeof g.loadPyodide !== "function") {
+        throw lastErr instanceof Error ? lastErr : new Error("Failed to load Pyodide");
+      }
+    }
+    const py = await g.loadPyodide({ indexURL: loadedCdn });
+    for (const [path, source] of mountedFiles) {
+      if (typeof source === "string") py.FS.writeFile(path, source);
+      else py.FS.writeFile(path, new Uint8Array(await source.arrayBuffer()));
+    }
+    return py;
+  })().catch((e) => {
+    mainThreadPy = null;
+    throw e;
+  });
+  return mainThreadPy;
+}
+
+async function runOnMainThread(code: string, stdin?: string): Promise<PyResult> {
+  useKernel.setState({ status: "loading", message: "Using main-thread Python fallback" });
+  const py = await getMainThreadPyodide();
   useKernel.setState({ status: "busy", message: "Running" });
+  let stdout = "";
+  let stderr = "";
+  py.setStdout({ batched: (s) => { stdout += s + "\n"; } });
+  py.setStderr({ batched: (s) => { stderr += s + "\n"; } });
   try {
+    py.setStdin?.({ stdin: createStdinReader(stdin) });
+  } catch {
+    /* ignore */
+  }
+  const res: PyResult = { stdout: "", stderr: "", images: [] };
+  try {
+    await py.loadPackagesFromImports(code);
+    const v = await py.runPythonAsync(code);
+    if (v !== undefined && v !== null) res.value = String(v);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    res.error = /EOFError|Errno 29|I\/O error/i.test(msg)
+      ? `${msg}\n\nTip: Your code called input(). Add one value per line in the Stdin box and click Run.`
+      : msg;
+  }
+  res.stdout = stdout;
+  res.stderr = stderr;
+  useKernel.setState({ status: "ready", message: "Python ready" });
+  return res;
+}
+
+export async function runPython(code: string, stdin?: string): Promise<PyResult> {
+  if (useMainThreadFallback) {
+    return runOnMainThread(code, stdin);
+  }
+  try {
+    await bootKernel();
+    useKernel.setState({ status: "busy", message: "Running" });
     const raw = await callWorker<PyResult>({ type: "run", code, stdin });
     return normalizePyResult(raw);
+  } catch {
+    // If Web Worker fails (stale SW chunk, extension/CSP interference, or CDN issue),
+    // automatically fall back to main-thread Pyodide so Python code still runs.
+    useMainThreadFallback = true;
+    return runOnMainThread(code, stdin);
   } finally {
     if (useKernel.getState().status === "busy") {
       useKernel.setState({ status: "ready", message: "Python ready" });
