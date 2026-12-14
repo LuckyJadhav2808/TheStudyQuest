@@ -19,7 +19,10 @@ type WorkerReq =
   | { id: number; type: "writeFile"; path: string; data: string | Uint8Array }
   | { id: number; type: "removeFile"; path: string };
 
-const CDN = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/";
+const CDNS = [
+  "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/",
+  "https://unpkg.com/pyodide@0.26.4/",
+];
 let py: PyodideLike | null = null;
 
 const FIGS = `
@@ -37,7 +40,7 @@ def __sq_figs():
     return out
 `;
 
-async function loadPyodideRuntime(): Promise<PyodideLike> {
+async function loadFromCdn(cdn: string): Promise<PyodideLike> {
   const g = globalThis as typeof globalThis & {
     importScripts?: (...urls: string[]) => void;
     loadPyodide?: (o: { indexURL: string }) => Promise<PyodideLike>;
@@ -45,24 +48,38 @@ async function loadPyodideRuntime(): Promise<PyodideLike> {
   let importScriptsErr = "";
   if (typeof g.loadPyodide !== "function" && typeof g.importScripts === "function") {
     try {
-      g.importScripts(CDN + "pyodide.js");
+      g.importScripts(cdn + "pyodide.js");
     } catch (e) {
       importScriptsErr = e instanceof Error ? e.message || e.name : String(e);
     }
   }
   if (typeof g.loadPyodide === "function") {
-    return g.loadPyodide({ indexURL: CDN });
+    return g.loadPyodide({ indexURL: cdn });
   }
-  const url = CDN + "pyodide.mjs";
+  const url = cdn + "pyodide.mjs";
   try {
     const mod = (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ url)) as {
       loadPyodide: (o: { indexURL: string }) => Promise<PyodideLike>;
     };
-    return await mod.loadPyodide({ indexURL: CDN });
+    return await mod.loadPyodide({ indexURL: cdn });
   } catch (e) {
     const esmErr = e instanceof Error ? e.message || e.name : String(e);
-    throw new Error(`Failed to load Pyodide (${esmErr}${importScriptsErr ? `; classic: ${importScriptsErr}` : ""})`);
+    throw new Error(`${cdn}: ${esmErr}${importScriptsErr ? ` / ${importScriptsErr}` : ""}`);
   }
+}
+
+async function loadPyodideRuntime(): Promise<PyodideLike> {
+  const errors: string[] = [];
+  for (const cdn of CDNS) {
+    try {
+      return await loadFromCdn(cdn);
+    } catch (e) {
+      errors.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+  throw new Error(
+    `Could not load Python runtime from CDN (check network/adblocker or offline cache). Details: ${errors.join(" | ")}`
+  );
 }
 
 async function initRuntime(): Promise<void> {
