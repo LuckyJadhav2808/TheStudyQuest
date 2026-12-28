@@ -848,7 +848,7 @@ export function NoteEditor({
     </button>
   );
 
-  const c = editor?.chain().focus();
+  const chainFocus = () => editor?.chain().focus();
   const words = editor ? editor.storage.characterCount.words() : 0;
 
   const commitTag = () => {
@@ -1894,7 +1894,7 @@ export function NoteEditor({
                       aria-label={`Insert ${r} by ${col} table`}
                       onMouseEnter={() => setTableHover({ r, c: col })}
                       onClick={() => {
-                        c?.insertTable({ rows: r, cols: col, withHeaderRow: true }).run();
+                        chainFocus()?.insertTable({ rows: r, cols: col, withHeaderRow: true }).run();
                         setTablePickerOpen(false);
                       }}
                       className={`size-4 rounded-[3px] border transition ${
@@ -1932,7 +1932,7 @@ export function NoteEditor({
                     key={preset.label}
                     type="button"
                     onClick={() => {
-                      c?.insertContent(preset.html).run();
+                      chainFocus()?.insertContent(preset.html).run();
                       setTablePickerOpen(false);
                     }}
                     className="chip !min-h-7 !px-2.5 text-xs font-bold bg-surface hover:bg-[var(--domain-notes-tint)]"
@@ -1948,21 +1948,21 @@ export function NoteEditor({
         {mode === "rich" && inTable && !locked && (
           <div className="flex items-center gap-1 overflow-x-auto no-scrollbar border-t border-line/40 bg-surface-2/60 px-4 py-1.5 shrink-0" aria-label="Table controls">
             <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted mr-1 shrink-0">Table</span>
-            <button type="button" onClick={() => c?.addRowAfter().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
+            <button type="button" onClick={() => chainFocus()?.addRowAfter().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
               + Row
             </button>
-            <button type="button" onClick={() => c?.deleteRow().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
+            <button type="button" onClick={() => chainFocus()?.deleteRow().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
               - Row
             </button>
-            <button type="button" onClick={() => c?.addColumnAfter().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
+            <button type="button" onClick={() => chainFocus()?.addColumnAfter().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
               + Col
             </button>
-            <button type="button" onClick={() => c?.deleteColumn().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
+            <button type="button" onClick={() => chainFocus()?.deleteColumn().run()} className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface hover:bg-[var(--domain-notes-tint)]">
               - Col
             </button>
             <button
               type="button"
-              onClick={() => c?.deleteTable().run()}
+              onClick={() => chainFocus()?.deleteTable().run()}
               className="chip !min-h-6 shrink-0 !px-2.5 text-[11px] font-bold bg-surface text-coral hover:bg-coral/10 inline-flex items-center gap-1"
             >
               <Trash size={11} /> Delete table
@@ -2035,29 +2035,29 @@ export function NoteEditor({
           >
             {mode === "rich" && editor && (
               <>
-                {tb("Undo", <ArrowUUpLeft size={15} />, () => c?.undo().run())}
-                {tb("Redo", <ArrowUUpRight size={15} />, () => c?.redo().run())}
+                {tb("Undo", <ArrowUUpLeft size={15} />, () => chainFocus()?.undo().run())}
+                {tb("Redo", <ArrowUUpRight size={15} />, () => chainFocus()?.redo().run())}
                 <span className="mx-0.5 h-4 w-px bg-line/30" />
                 {tb("Wavy underline", <ScribbleLoop size={15} />, () => {
-                  c?.toggleMark("wavyUnderline").run();
+                  chainFocus()?.toggleMark("wavyUnderline").run();
                   setToolsOpen(false);
                 }, editor.isActive("wavyUnderline"))}
                 {tb("Margin note", <PencilSimple size={15} />, () => {
                   if (editor.isActive("marginNote")) {
-                    c?.unsetMark("marginNote").run();
+                    chainFocus()?.unsetMark("marginNote").run();
                     setToolsOpen(false);
                     return;
                   }
                   const { empty } = editor.state.selection;
                   if (!empty) {
-                    c?.setMark("marginNote").run();
+                    chainFocus()?.setMark("marginNote").run();
                     setToolsOpen(false);
                     return;
                   }
                   const noteText = window.prompt("Margin note (e.g. ← Exam Q!)");
                   if (noteText?.trim()) {
                     const formatted = noteText.trim().startsWith("←") ? noteText.trim() : `← ${noteText.trim()}`;
-                    c?.insertContent(`<span class="margin-note">${formatted}</span> `).run();
+                    chainFocus()?.insertContent(`<span class="margin-note">${formatted}</span> `).run();
                   }
                   setToolsOpen(false);
                 }, editor.isActive("marginNote"))}
@@ -2173,28 +2173,28 @@ export function NoteEditor({
             <div className="flex flex-wrap items-center gap-0.5">
               {mode === "rich" && editor && (
                 <>
-                  {tb("Normal text", <span className="font-serif text-[13px] font-semibold">T</span>, () => c?.setParagraph().run(), editor.isActive("paragraph") && !editor.isActive("heading"))}
-                  {tb("Heading 1", <span className="text-[11px] tracking-tight">H1</span>, () => c?.toggleHeading({ level: 1 }).run(), editor.isActive("heading", { level: 1 }))}
-                  {tb("Heading 2", <span className="text-[11px] tracking-tight">H2</span>, () => c?.toggleHeading({ level: 2 }).run(), editor.isActive("heading", { level: 2 }))}
-                  {tb("Heading 3", <span className="text-[11px] tracking-tight">H3</span>, () => c?.toggleHeading({ level: 3 }).run(), editor.isActive("heading", { level: 3 }))}
+                  {tb("Normal text", <span className="font-serif text-[13px] font-semibold">T</span>, () => chainFocus()?.setParagraph().run(), editor.isActive("paragraph") && !editor.isActive("heading"))}
+                  {tb("Heading 1", <span className="text-[11px] tracking-tight">H1</span>, () => chainFocus()?.toggleHeading({ level: 1 }).run(), editor.isActive("heading", { level: 1 }))}
+                  {tb("Heading 2", <span className="text-[11px] tracking-tight">H2</span>, () => chainFocus()?.toggleHeading({ level: 2 }).run(), editor.isActive("heading", { level: 2 }))}
+                  {tb("Heading 3", <span className="text-[11px] tracking-tight">H3</span>, () => chainFocus()?.toggleHeading({ level: 3 }).run(), editor.isActive("heading", { level: 3 }))}
                   <span className="mx-1 h-4 w-px bg-line/30" />
-                  {tb("Bold", <TextB size={15} weight="bold" />, () => c?.toggleBold().run(), editor.isActive("bold"))}
-                  {tb("Italic", <TextItalic size={15} />, () => c?.toggleItalic().run(), editor.isActive("italic"))}
-                  {tb("Underline", <TextUnderline size={15} />, () => c?.toggleUnderline().run(), editor.isActive("underline"))}
-                  {tb("Highlight", <Highlighter size={15} />, () => c?.toggleHighlight().run(), editor.isActive("highlight"))}
+                  {tb("Bold", <TextB size={15} weight="bold" />, () => chainFocus()?.toggleBold().run(), editor.isActive("bold"))}
+                  {tb("Italic", <TextItalic size={15} />, () => chainFocus()?.toggleItalic().run(), editor.isActive("italic"))}
+                  {tb("Underline", <TextUnderline size={15} />, () => chainFocus()?.toggleUnderline().run(), editor.isActive("underline"))}
+                  {tb("Highlight", <Highlighter size={15} />, () => chainFocus()?.toggleHighlight().run(), editor.isActive("highlight"))}
                   {tb("Link", <LinkIcon size={15} />, () => {
                     if (editor.isActive("link")) {
-                      c?.unsetLink().run();
+                      chainFocus()?.unsetLink().run();
                       return;
                     }
                     const url = window.prompt("Enter URL (https://...)");
-                    if (url?.trim()) c?.setLink({ href: url.trim() }).run();
+                    if (url?.trim()) chainFocus()?.setLink({ href: url.trim() }).run();
                   }, editor.isActive("link"))}
                   <span className="mx-1 h-4 w-px bg-line/30" />
-                  {tb("Bullet list", <ListBullets size={15} />, () => c?.toggleBulletList().run(), editor.isActive("bulletList"))}
-                  {tb("Task list", <ListChecks size={15} />, () => c?.toggleTaskList().run(), editor.isActive("taskList"))}
-                  {tb("Quote", <Quotes size={15} />, () => c?.toggleBlockquote().run(), editor.isActive("blockquote"))}
-                  {tb("Code block", <Code size={15} />, () => c?.toggleCodeBlock().run(), editor.isActive("codeBlock"))}
+                  {tb("Bullet list", <ListBullets size={15} />, () => chainFocus()?.toggleBulletList().run(), editor.isActive("bulletList"))}
+                  {tb("Task list", <ListChecks size={15} />, () => chainFocus()?.toggleTaskList().run(), editor.isActive("taskList"))}
+                  {tb("Quote", <Quotes size={15} />, () => chainFocus()?.toggleBlockquote().run(), editor.isActive("blockquote"))}
+                  {tb("Code block", <Code size={15} />, () => chainFocus()?.toggleCodeBlock().run(), editor.isActive("codeBlock"))}
                   <span className="mx-1 h-4 w-px bg-line/30" />
                 </>
               )}
@@ -2321,17 +2321,18 @@ export function NoteEditor({
 
           <div className="flex gap-2">
             <textarea
+              autoFocus
               rows={2}
               value={aiPromptText}
               onChange={(e) => setAiPromptText(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
                   void runFreeformAiPrompt();
                 }
               }}
-              placeholder="e.g. Write complete study notes on TCP congestion control with a Mermaid state diagram, comparison table, formulas, and exam questions…"
-              className="input min-h-[56px] flex-1 resize-y text-xs leading-relaxed"
+              placeholder="Ask AI anything or describe the note to write… (Enter to generate, Shift+Enter for newline)"
+              className="input min-h-[54px] flex-1 resize-y text-xs leading-relaxed"
             />
             <div className="flex flex-col gap-1.5 shrink-0">
               {busy ? (
