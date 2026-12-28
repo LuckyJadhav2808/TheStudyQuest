@@ -595,12 +595,28 @@ export function SettingsPage() {
                       </label>
                       <label className="space-y-1 text-xs font-bold">
                         <span>Model ID</span>
-                        <input
-                          value={ollamaModel}
-                          onChange={(e) => setOllamaModel(e.target.value)}
-                          placeholder="qwen2.5:1.5b"
-                          className="input font-mono text-xs"
-                        />
+                        {ollamaStatus.ok && ollamaStatus.models.length > 0 ? (
+                          <select
+                            value={ollamaModel}
+                            onChange={(e) => setOllamaModel(e.target.value)}
+                            className="input font-mono text-xs"
+                            aria-label="Installed Ollama models"
+                          >
+                            {ollamaStatus.models.map((m) => (
+                              <option key={m} value={m}>{m}</option>
+                            ))}
+                            {!ollamaStatus.models.includes(ollamaModel) && ollamaModel && (
+                              <option value={ollamaModel}>{ollamaModel}</option>
+                            )}
+                          </select>
+                        ) : (
+                          <input
+                            value={ollamaModel}
+                            onChange={(e) => setOllamaModel(e.target.value)}
+                            placeholder="qwen2.5:3b"
+                            className="input font-mono text-xs"
+                          />
+                        )}
                       </label>
                       <label className="space-y-1 text-xs font-bold">
                         <span>Context Window</span>
@@ -620,8 +636,8 @@ export function SettingsPage() {
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-[11px] text-muted">
                         {ollamaStatus.ok && ollamaStatus.models.length > 0
-                          ? `Installed: ${ollamaStatus.models.join(", ")}`
-                          : ollamaStatus.error || "Run: ollama pull qwen2.5:1.5b"}
+                          ? `Detected ${ollamaStatus.models.length} installed model${ollamaStatus.models.length === 1 ? "" : "s"}`
+                          : ollamaStatus.error || "Click Save & Test after starting Ollama."}
                       </span>
                       <div className="flex items-center gap-2">
                         <button
@@ -633,13 +649,24 @@ export function SettingsPage() {
                               ...cfg,
                               ollamaUrl: ollamaUrl.trim() || "http://localhost:11434",
                               ollamaNumCtx,
-                              strong: { provider: "ollama", model: ollamaModel.trim() || "qwen2.5:1.5b" },
-                              fast: { provider: "ollama", model: ollamaModel.trim() || "qwen2.5:1.5b" },
+                              strong: { provider: "ollama", model: ollamaModel.trim() || "qwen2.5:3b" },
+                              fast: { provider: "ollama", model: ollamaModel.trim() || "qwen2.5:3b" },
                             });
                             const res = await checkOllama(ollamaUrl);
                             if (res.ok) {
+                              const picked = res.models.includes(ollamaModel) ? ollamaModel : (res.models[0] ?? ollamaModel);
+                              if (picked && picked !== ollamaModel) {
+                                setOllamaModel(picked);
+                                saveLlmRouterConfig({
+                                  ...cfg,
+                                  ollamaUrl: ollamaUrl.trim() || "http://localhost:11434",
+                                  ollamaNumCtx,
+                                  strong: { provider: "ollama", model: picked },
+                                  fast: { provider: "ollama", model: picked },
+                                });
+                              }
                               const reply = await runLocalAi("Reply with just: Ollama ready!", "qa");
-                              strobiSay(`Ollama (${ollamaModel}) replied: ${reply.slice(0, 48)}`, "tip");
+                              strobiSay(`Ollama (${picked}) replied: ${reply.slice(0, 48)}`, "tip");
                             } else {
                               strobiSay(`Could not reach Ollama: ${res.error ?? "offline"}`, "error");
                             }
@@ -650,6 +677,45 @@ export function SettingsPage() {
                         </button>
                       </div>
                     </div>
+
+                    {!ollamaStatus.ok && (
+                      <div className="mt-1 space-y-2.5 rounded-2xl border border-line/60 bg-surface-2/70 p-3 text-xs">
+                        <p className="font-extrabold text-fg">Quick 2-Step Setup</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-muted">
+                            <strong className="text-fg">1.</strong> Open Ollama app or run:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText("ollama serve");
+                              strobiSay("Copied: ollama serve", "tip");
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 font-mono text-[11px] font-bold text-fg hover:border-border-strong transition"
+                          >
+                            ollama serve · Copy
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-muted">
+                            <strong className="text-fg">2.</strong> Download a recommended model:
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText("ollama pull qwen2.5:3b");
+                              strobiSay("Copied: ollama pull qwen2.5:3b", "tip");
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 font-mono text-[11px] font-bold text-fg hover:border-border-strong transition"
+                          >
+                            ollama pull qwen2.5:3b · Copy
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-muted">
+                          <code className="font-mono">qwen2.5:3b</code> is the sweet spot for most student laptops — fast, smart, and solid at Mermaid diagrams. On HTTPS sites, make sure <code className="font-mono">OLLAMA_ORIGINS</code> allows this site, then restart Ollama.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
