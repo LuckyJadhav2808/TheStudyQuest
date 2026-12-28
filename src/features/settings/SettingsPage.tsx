@@ -583,7 +583,7 @@ export function SettingsPage() {
                   </div>
 
                   <div className="tile flex flex-col gap-3 p-4">
-                    <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="grid gap-3 sm:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)_minmax(0,1fr)]">
                       <label className="space-y-1 text-xs font-bold">
                         <span>Ollama URL</span>
                         <input
