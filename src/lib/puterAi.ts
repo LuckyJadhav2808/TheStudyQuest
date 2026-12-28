@@ -54,12 +54,12 @@ export async function streamPuterChat(
     throw new Error("Sign in to Puter in Settings → AI first.");
   }
 
-  const stream = await puter.ai.chat(messages, {
+  const stream = (await puter.ai.chat(messages, {
     model: opts.model || "gpt-4o-mini",
     stream: true,
     ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
     signal: opts.signal,
-  });
+  })) as unknown as AsyncIterable<{ text?: string }> | string;
 
   if (typeof stream === "string") {
     opts.onChunk?.(stream);
