@@ -1,12 +1,25 @@
 "use client";
 import { db } from "@/core/db";
 import { getCachedAiProvider, getCachedPuterModel } from "@/core/settings";
-import { runLocalAi, testOllamaConnection, type LocalAiMode } from "@/lib/localAi";
-import { getPuterStatus, streamPuterChat } from "@/lib/puterAi";
+import {
+  buildContextualPrompt,
+  DEFAULT_CHAT_SYSTEM,
+  formatSourceReferences,
+  selectActiveMessages,
+  type AiContextMode,
+  type ChatTurn,
+  type PromptNoteHit,
+  type PromptWikiRef,
+} from "@/lib/aiPrompting";
+import { loadLlmRouterConfig } from "@/lib/llm-router";
+import { runLocalAi, streamLocalAi, testOllamaConnection, type LocalAiMode } from "@/lib/localAi";
 import { extractTopics, generateLocalStudyQuestion } from "@/lib/localNlp";
 import { solveNaturalMathPrompt } from "@/lib/mathSolver";
 import { searchNotesContext } from "@/lib/notesRag";
+import { getPuterStatus, streamPuterChat } from "@/lib/puterAi";
 import { fetchWikiContext } from "@/lib/wikiContext";
+
+export type { AiContextMode } from "@/lib/aiPrompting";
 
 export class AiError extends Error {
   constructor(public code: "failed" | "offline", message: string) {
@@ -14,7 +27,31 @@ export class AiError extends Error {
   }
 }
 
+export interface StreamAiOptions {
+  system?: string;
+  signal?: AbortSignal;
+  onChunk?: (full: string) => void;
+  onProgress?: (pct: number, status?: string) => void;
+  /** Default "open": full LLM knowledge with no forced RAG or Wikipedia injection. */
+  contextMode?: AiContextMode;
+  /** When true, appends **From your notes:** / **Reference:** links to the output. Default false. */
+  includeRefs?: boolean;
+  /** Optional explicit note text (e.g. current note being edited). */
+  currentNote?: string;
+  /** Only intercept math prompts symbolically when explicitly opted in. Default false. */
+  allowMathShortcut?: boolean;
+  numCtx?: number;
+  temperature?: number;
+}
+
 const COUNTER = "sq-ai-usage";
+let lastAiEngine = "";
+
+/** Returns the engine identifier used by the most recent streamAI/askAI call (e.g. "puter:gpt-4o-mini"). */
+export function getLastAiEngine(): string {
+  return lastAiEngine;
+}
+
 export function aiUsage(): { calls: number; chars: number } {
   try {
     return JSON.parse(localStorage.getItem(COUNTER) ?? '{"calls":0,"chars":0}') as { calls: number; chars: number };
@@ -25,12 +62,11 @@ export function aiUsage(): { calls: number; chars: number } {
 
 function pickMode(prompt: string, system?: string): LocalAiMode {
   const combined = `${system ?? ""} ${prompt}`.toLowerCase();
-  if (/\b(mermaid|diagram|flowchart)\b/.test(combined)) return "diagram";
+  if (/\b(mermaid|diagram|flowchart|sequence diagram|er diagram|mindmap)\b/.test(combined)) return "diagram";
   if (/\b(short notes|revision notes|cheat sheet)\b/.test(combined)) return "short_notes";
   if (/\b(rewrite|rephrase|sharper)\b/.test(combined)) return "rewrite";
-  if (/\b(eli5|like i'm five|simple|analogy|easy language|easy words|plain english|beginner|what is|what are|explain)\b/.test(combined)) return "eli5";
+  if (/\b(eli5|like i'm five|simple|analogy|easy language|easy words|plain english|beginner)\b/.test(combined)) return "eli5";
   if (/\b(quiz|question|test me)\b/.test(combined)) return "quiz";
-  if (prompt.trim().length >= 160 && !prompt.trim().endsWith("?")) return "summarize";
   return "qa";
 }
 
@@ -46,177 +82,316 @@ async function resolveCloudProvider(): Promise<{ provider: "local" | "puter"; mo
   }
 }
 
-async function buildTransformerReply(
-  prompt: string,
-  system?: string,
-  onProgress?: (pct: number, status?: string) => void,
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException ? err.name === "AbortError" : err instanceof Error && err.name === "AbortError";
+}
+
+async function readTextStream(
+  res: Response,
   onChunk?: (full: string) => void,
   signal?: AbortSignal
 ): Promise<string> {
-  const clean = prompt.trim();
-  if (!clean) return "Share a topic, excerpt, or question and the local transformer will analyse it.";
-
-  // 1. Offline symbolic math / calculus solver (instant, exact, zero API keys)
-  const mathReply = await solveNaturalMathPrompt(clean);
-  if (mathReply) return mathReply;
-
-  // 2. Offline "Ask My Notes" RAG context lookup
-  const noteHits = await searchNotesContext(clean, 2).catch(() => []);
-  // 3. Free Wikipedia REST summary lookup when notes have no match (0 KB, no API key)
-  const wiki = noteHits.length === 0 ? await fetchWikiContext(clean).catch(() => null) : null;
-
-  const contextBlock = noteHits.length
-    ? `\n\nContext from user's notes:\n${noteHits.map((h) => `- ${h.title}: ${h.excerpt}`).join("\n")}`
-    : wiki
-      ? `\n\nReference (${wiki.title}): ${wiki.extract}`
-      : "";
-
-  const topics = extractTopics(clean, 4);
-  const mode = pickMode(clean, system);
-
-  const { provider, model } = await resolveCloudProvider();
-  // When user prefers Local Ollama first, check if Ollama is reachable before cloud fallbacks
-  if (provider === "local") {
-    const check = await testOllamaConnection();
-    if (check.ok) {
-      try {
-        const out = await runLocalAi(
-          contextBlock ? `Question: ${clean}${contextBlock}` : clean,
-          mode,
-          onProgress
-        );
-        if (out.trim()) {
-          const refs = noteHits.length
-            ? `\n\n**From your notes:** ${noteHits.map((h) => `[${h.title}](#peek-note-${h.noteId})`).join(", ")}`
-            : wiki
-              ? `\n\n**Reference:** [${wiki.title}](${wiki.url})`
-              : "";
-          return `${out}${refs}`;
-        }
-      } catch {
-        /* fall through to cloud/local fallback */
-      }
-    }
+  if (!res.body) {
+    const text = await res.text();
+    if (text.trim()) onChunk?.(text);
+    return text.trim();
   }
-
-  if (provider === "puter" && typeof navigator !== "undefined" && navigator.onLine) {
-    try {
-      const status = await getPuterStatus();
-      if (status.signedIn) {
-        const sysPrompt =
-          system ||
-          "You are StudyQuest's concise study assistant. Format output in clean Markdown directly (no wrapping ```markdown fences).";
-        const userPrompt = contextBlock ? `${clean}${contextBlock}` : clean;
-        const out = await streamPuterChat(
-          [
-            { role: "system", content: sysPrompt },
-            { role: "user", content: userPrompt },
-          ],
-          { model, signal, onChunk }
-        );
-        if (out.trim()) {
-          const refs = noteHits.length
-            ? `\n\n**From your notes:** ${noteHits.map((h) => `[${h.title}](#peek-note-${h.noteId})`).join(", ")}`
-            : wiki
-              ? `\n\n**Reference:** [${wiki.title}](${wiki.url})`
-              : "";
-          return `${out}${refs}`;
-        }
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") throw err;
-      console.warn("[StudyQuest AI] Puter Cloud AI unavailable, falling back to local model:", err);
-    }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let full = "";
+  while (true) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    const { done, value } = await reader.read();
+    if (done) break;
+    full += decoder.decode(value, { stream: true });
+    if (full) onChunk?.(full);
   }
+  return full.trim();
+}
 
-  // Cloud fallback via server /api/ai/chat (NVIDIA NIM deepseek-ai/deepseek-v4-flash-0731) when online
-  if (typeof navigator !== "undefined" && navigator.onLine) {
-    try {
-      const sysPrompt =
-        system ||
-        "You are StudyQuest's concise study assistant. Format output in clean Markdown directly (no wrapping ```markdown fences).";
-      const userPrompt = contextBlock ? `${clean}${contextBlock}` : clean;
-      const apiRes = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          messages: [{ role: "user", content: userPrompt }],
-          system: sysPrompt,
-          provider: "nvidia",
-          model: "deepseek-ai/deepseek-v4-flash-0731",
-        }),
-        signal,
-      });
-      if (apiRes.ok) {
-        const out = await apiRes.text();
-        if (out.trim()) {
-          onChunk?.(out);
-          const refs = noteHits.length
-            ? `\n\n**From your notes:** ${noteHits.map((h) => `[${h.title}](#peek-note-${h.noteId})`).join(", ")}`
-            : wiki
-              ? `\n\n**Reference:** [${wiki.title}](${wiki.url})`
-              : "";
-          return `${out}${refs}`;
-        }
-      }
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") throw err;
-      console.warn("[StudyQuest AI] NVIDIA NIM fallback unavailable, using local model:", err);
-    }
-  }
-
+async function tryOllama(
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+  opts: StreamAiOptions
+): Promise<string | null> {
+  const check = await testOllamaConnection();
+  if (!check.ok) return null;
   try {
-    const out = await runLocalAi(
-      contextBlock ? `Question: ${clean}${contextBlock}` : clean,
-      mode,
-      onProgress
-    );
-    const refs = noteHits.length
-      ? `\n\n**From your notes:** ${noteHits.map((h) => `[${h.title}](#peek-note-${h.noteId})`).join(", ")}`
-      : wiki
-        ? `\n\n**Reference:** [${wiki.title}](${wiki.url})`
-        : "";
-    const topicLine = topics.length ? `\n\n**Key concepts:** ${topics.map((t) => `\`${t}\``).join(", ")}` : "";
-    return `${out}${refs}${topicLine}`;
+    const out = await streamLocalAi(messages, {
+      signal: opts.signal,
+      onChunk: opts.onChunk,
+      onProgress: opts.onProgress,
+      numCtx: opts.numCtx,
+      temperature: opts.temperature,
+    });
+    return out.trim() ? out : null;
   } catch (err) {
-    console.warn("[StudyQuest AI] Native Ollama / local fallback failed:", err);
-    if (noteHits.length) {
-      const lines = noteHits.map((h) => `**From _${h.title}_:** ${h.excerpt}`).join("\n\n");
-      return `Here is what your notes say in plain terms:\n\n${lines}`;
-    }
-    if (wiki) {
-      const question = generateLocalStudyQuestion(wiki.title, wiki.extract);
-      return `**${wiki.title}**\n\n${wiki.extract}\n\n**Quick check:** ${question}\n\n**Reference:** [${wiki.title}](${wiki.url})`;
-    }
-    const question = generateLocalStudyQuestion(topics[0] ?? "this topic", clean);
-    if (mode === "eli5" && topics.length) {
-      return `**${topics[0]} (Simple Breakdown):**\n\n- **Core idea:** Break **${topics[0]}** into its inputs, what happens step by step, and what output it produces.\n- **Quick check:** ${question}`;
-    }
-    return topics.length
-      ? `**Key concepts detected:** ${topics.join(", ")}\n\n- Focus on defining **${topics[0]}** in your own words.\n- ${question}`
-      : `**Local Study Assistant:** ${question}`;
+    if (isAbortError(err)) throw err;
+    console.warn("[StudyQuest AI] Native Ollama stream failed:", err);
+    return null;
   }
 }
 
-/** Runs on-device transformer + compromise NLP inference (no API keys required). */
+async function tryPuter(
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+  model: string,
+  opts: StreamAiOptions
+): Promise<string | null> {
+  if (typeof navigator === "undefined" || !navigator.onLine) return null;
+  try {
+    const status = await getPuterStatus();
+    if (!status.signedIn) return null;
+    const out = await streamPuterChat(messages, {
+      model,
+      signal: opts.signal,
+      onChunk: opts.onChunk,
+      temperature: opts.temperature,
+    });
+    return out.trim() ? out : null;
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    console.warn("[StudyQuest AI] Puter Cloud AI unavailable:", err);
+    return null;
+  }
+}
+
+async function tryServerApi(
+  messages: ChatTurn[],
+  system: string,
+  opts: StreamAiOptions
+): Promise<string | null> {
+  if (typeof navigator === "undefined" || !navigator.onLine) return null;
+  try {
+    const apiRes = await fetch("/api/ai/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        messages,
+        system,
+        provider: "nvidia",
+        model: "deepseek-ai/deepseek-v4-flash-0731",
+      }),
+      signal: opts.signal,
+    });
+    if (!apiRes.ok) return null;
+    const out = await readTextStream(apiRes, opts.onChunk, opts.signal);
+    return out.trim() ? out : null;
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    console.warn("[StudyQuest AI] Server /api/ai/chat fallback unavailable:", err);
+    return null;
+  }
+}
+
+async function tryByokCloud(
+  messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+  opts: StreamAiOptions
+): Promise<string | null> {
+  if (typeof navigator === "undefined" || !navigator.onLine) return null;
+  const cfg = loadLlmRouterConfig();
+  const candidates = [cfg.strong, cfg.fast].filter(
+    (s) => s.provider === "google" || s.provider === "openrouter" || s.provider === "groq"
+  );
+  for (const slot of candidates) {
+    try {
+      if (slot.provider === "google" && cfg.keys.google.trim()) {
+        const systemParts = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
+        const contents = messages
+          .filter((m) => m.role !== "system")
+          .map((m) => ({
+            role: m.role === "assistant" ? "model" : "user",
+            parts: [{ text: m.content }],
+          }));
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(slot.model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(cfg.keys.google.trim())}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          signal: opts.signal,
+          body: JSON.stringify({
+            ...(systemParts ? { systemInstruction: { parts: [{ text: systemParts }] } } : {}),
+            contents,
+            generationConfig: { temperature: opts.temperature ?? 0.4 },
+          }),
+        });
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const out = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim() ?? "";
+        if (out) {
+          opts.onChunk?.(out);
+          return out;
+        }
+      }
+
+      if (slot.provider === "openrouter" || slot.provider === "groq") {
+        const apiKey = slot.provider === "openrouter" ? cfg.keys.openrouter.trim() : cfg.keys.groq.trim();
+        if (!apiKey) continue;
+        const endpoint =
+          slot.provider === "openrouter"
+            ? "https://openrouter.ai/api/v1/chat/completions"
+            : "https://api.groq.com/openai/v1/chat/completions";
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+          signal: opts.signal,
+          body: JSON.stringify({
+            model: slot.model,
+            temperature: opts.temperature ?? 0.4,
+            stream: true,
+            messages,
+          }),
+        });
+        if (!res.ok || !res.body) continue;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+        let full = "";
+        while (true) {
+          if (opts.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+          const { done, value } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const lines = buf.split("\n");
+          buf = lines.pop() ?? "";
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith("data:")) continue;
+            const payload = trimmed.slice(5).trim();
+            if (payload === "[DONE]") break;
+            try {
+              const parsed = JSON.parse(payload) as { choices?: Array<{ delta?: { content?: string } }> };
+              const chunk = parsed.choices?.[0]?.delta?.content;
+              if (chunk) {
+                full += chunk;
+                opts.onChunk?.(full);
+              }
+            } catch {
+              /* ignore partial SSE line */
+            }
+          }
+        }
+        if (full.trim()) return full.trim();
+      }
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+    }
+  }
+  return null;
+}
+
+async function runUnifiedCompletion(
+  rawMessages: ChatTurn[],
+  opts: StreamAiOptions
+): Promise<string> {
+  const activeMessages = selectActiveMessages(rawMessages, 24);
+  const lastUser = [...activeMessages].reverse().find((m) => m.role === "user")?.content.trim() ?? "";
+  if (!lastUser) {
+    return "Share a topic, excerpt, or question and StudyQuest AI will respond.";
+  }
+
+  // Optional symbolic math shortcut (disabled by default so full LLM answers aren't hijacked)
+  if (opts.allowMathShortcut) {
+    const mathReply = await solveNaturalMathPrompt(lastUser);
+    if (mathReply) return mathReply;
+  }
+
+  const contextMode: AiContextMode = opts.contextMode ?? "open";
+  const includeRefs = Boolean(opts.includeRefs);
+
+  // Only perform RAG / Wikipedia lookup when the caller explicitly requests note grounding
+  let noteHits: PromptNoteHit[] = [];
+  let wiki: PromptWikiRef | null = null;
+  if (contextMode !== "open") {
+    noteHits = await searchNotesContext(lastUser, 4).catch(() => []);
+    if (contextMode === "notes" && noteHits.length === 0) {
+      wiki = await fetchWikiContext(lastUser).catch(() => null);
+    }
+  }
+
+  const contextualLastUser = buildContextualPrompt(lastUser, {
+    mode: contextMode,
+    noteHits,
+    wiki,
+    currentNote: opts.currentNote,
+  });
+
+  const lastUserIdx = activeMessages.map((m) => m.role).lastIndexOf("user");
+  const preparedTurns: ChatTurn[] = activeMessages.map((m, idx) =>
+    idx === lastUserIdx ? { role: "user", content: contextualLastUser } : m
+  );
+
+  const systemPrompt = opts.system?.trim() || DEFAULT_CHAT_SYSTEM;
+  const fullMessages: Array<{ role: "system" | "user" | "assistant"; content: string }> = [
+    { role: "system", content: systemPrompt },
+    ...preparedTurns,
+  ];
+
+  const refs = formatSourceReferences(noteHits, wiki, includeRefs);
+  const { provider, model } = await resolveCloudProvider();
+
+  // Preferred provider order: respects user's Settings choice, falls through seamlessly
+  const attemptOrder: Array<{ label: string; run: () => Promise<string | null> }> =
+    provider === "local"
+      ? [
+          { label: `ollama:${loadLlmRouterConfig().strong.model || "local"}`, run: () => tryOllama(fullMessages, opts) },
+          { label: `puter:${model}`, run: () => tryPuter(fullMessages, model, opts) },
+          { label: "nvidia:deepseek-v4-flash", run: () => tryServerApi(preparedTurns, systemPrompt, opts) },
+          { label: "byok-cloud", run: () => tryByokCloud(fullMessages, opts) },
+        ]
+      : [
+          { label: `puter:${model}`, run: () => tryPuter(fullMessages, model, opts) },
+          { label: "nvidia:deepseek-v4-flash", run: () => tryServerApi(preparedTurns, systemPrompt, opts) },
+          { label: `ollama:${loadLlmRouterConfig().strong.model || "local"}`, run: () => tryOllama(fullMessages, opts) },
+          { label: "byok-cloud", run: () => tryByokCloud(fullMessages, opts) },
+        ];
+
+  for (const attempt of attemptOrder) {
+    const out = await attempt.run();
+    if (out) {
+      lastAiEngine = attempt.label;
+      return `${out}${refs}`;
+    }
+  }
+
+  // Offline / no-provider graceful fallback
+  const mode = pickMode(lastUser, systemPrompt);
+  try {
+    const fallbackOut = await runLocalAi(contextualLastUser, mode, opts.onProgress, {
+      system: systemPrompt,
+      signal: opts.signal,
+      onChunk: opts.onChunk,
+      numCtx: opts.numCtx,
+    });
+    if (fallbackOut.trim()) {
+      lastAiEngine = "offline-nlp";
+      return `${fallbackOut}${refs}`;
+    }
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    console.warn("[StudyQuest AI] Local NLP fallback failed:", err);
+  }
+  lastAiEngine = "offline-fallback";
+
+  const topics = extractTopics(lastUser, 4);
+  if (noteHits.length) {
+    const lines = noteHits.map((h) => `**From _${h.title}_:** ${h.excerpt}`).join("\n\n");
+    return `Here is what your notes say:\n\n${lines}`;
+  }
+  const question = generateLocalStudyQuestion(topics[0] ?? "this topic", lastUser);
+  return topics.length
+    ? `**Key concepts detected:** ${topics.join(", ")}\n\n- Connect an AI engine in **Settings → AI** (Puter Cloud or Native Ollama) for full unrestricted responses and diagrams.\n- **Quick check:** ${question}`
+    : `**Offline Study Assistant:** Connect Puter Cloud or Native Ollama in **Settings → AI** for full responses.\n\n**Quick check:** ${question}`;
+}
+
+/** Runs the full StudyQuest AI provider chain with multi-turn history and streaming. */
 export async function streamAI(
-  messages: { role: "user" | "assistant"; content: string }[],
-  opts: { system?: string; signal?: AbortSignal; onChunk?: (full: string) => void; onProgress?: (pct: number) => void } = {}
+  messages: ChatTurn[],
+  opts: StreamAiOptions = {}
 ): Promise<string> {
   if (opts.signal?.aborted) throw new DOMException("Aborted", "AbortError");
-  const last = [...messages].reverse().find((m) => m.role === "user")?.content ?? "";
   try {
     opts.onChunk?.("Thinking...");
-    const full = await buildTransformerReply(
-      last,
-      opts.system,
-      (pct, status) => {
-        opts.onProgress?.(pct);
-        if (pct < 100) opts.onChunk?.(status ? `${status} (${pct}%)` : `Loading local AI… ${pct}%`);
-      },
-      opts.onChunk,
-      opts.signal
-    );
+    const full = await runUnifiedCompletion(messages, opts);
     if (opts.signal?.aborted) throw new DOMException("Aborted", "AbortError");
     opts.onChunk?.(full);
     try {
@@ -227,8 +402,8 @@ export async function streamAI(
     }
     return full;
   } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
-    throw new AiError("failed", err instanceof Error ? err.message : "Local transformer failed.");
+    if (isAbortError(err)) throw err;
+    throw new AiError("failed", err instanceof Error ? err.message : "AI request failed.");
   }
 }
 
@@ -236,5 +411,7 @@ export const askAI = (
   prompt: string,
   system?: string,
   onProgress?: (pct: number) => void,
-  signal?: AbortSignal
-): Promise<string> => streamAI([{ role: "user", content: prompt }], { system, onProgress, signal });
+  signal?: AbortSignal,
+  extra?: Omit<StreamAiOptions, "system" | "onProgress" | "signal">
+): Promise<string> =>
+  streamAI([{ role: "user", content: prompt }], { system, onProgress, signal, ...extra });

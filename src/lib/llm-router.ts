@@ -1,5 +1,5 @@
 "use client";
-import { askAI } from "@/lib/aiClient";
+import { streamAI } from "@/lib/aiClient";
 import { getPuterStatus, streamPuterChat } from "@/lib/puterAi";
 import type { ByokProvider, LlmRouterConfig, ModelSlotConfig } from "@/types/tutor";
 
@@ -16,6 +16,7 @@ export const DEFAULT_LLM_ROUTER_CONFIG: LlmRouterConfig = {
     groq: "",
   },
   ollamaUrl: "http://localhost:11434",
+  ollamaNumCtx: 8192,
 };
 
 export function loadLlmRouterConfig(): LlmRouterConfig {
@@ -219,7 +220,7 @@ async function callProvider(
           provider: "nvidia",
           model: "deepseek-ai/deepseek-v4-flash-0731",
         }),
-        signal: combineSignals(signal, AbortSignal.timeout(25000)),
+        signal,
       });
       if (apiRes.ok) {
         if (onToken && apiRes.body) {
@@ -244,14 +245,13 @@ async function callProvider(
       if (isAbortError(err) && signal?.aborted) throw err;
       /* fall back to StudyQuest local/Puter AI */
     }
-    const timeoutMs = 8000;
-    const out = await Promise.race([
-      askAI(prompt, system, undefined, combineSignals(signal, AbortSignal.timeout(timeoutMs))),
-      new Promise<string>((_, reject) =>
-        setTimeout(() => reject(new HttpStatusError(504, "StudyQuest local AI timed out")), timeoutMs)
-      ),
-    ]);
-    onToken?.(out);
+    const out = await streamAI([{ role: "user", content: prompt }], {
+      system,
+      signal,
+      onChunk: onToken,
+      contextMode: "open",
+      includeRefs: false,
+    });
     return out;
   }
 
@@ -265,18 +265,21 @@ async function callProvider(
         { role: "system", content: system },
         { role: "user", content: prompt },
       ],
-      { model: slot.model || "gemini-2.5-flash" }
+      { model: slot.model || "gemini-2.5-flash", signal, onChunk: onToken }
     );
-    onToken?.(out);
     return out;
   }
 
   if (provider === "google") {
     const apiKey = cfg.keys.google.trim();
     if (!apiKey) {
-      const out = await askAI(prompt, system, undefined, signal);
-      onToken?.(out);
-      return out;
+      return streamAI([{ role: "user", content: prompt }], {
+        system,
+        signal,
+        onChunk: onToken,
+        contextMode: "open",
+        includeRefs: false,
+      });
     }
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(slot.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
@@ -304,9 +307,13 @@ async function callProvider(
   if (provider === "openrouter" || provider === "groq") {
     const apiKey = provider === "openrouter" ? cfg.keys.openrouter.trim() : cfg.keys.groq.trim();
     if (!apiKey) {
-      const out = await askAI(prompt, system, undefined, signal);
-      onToken?.(out);
-      return out;
+      return streamAI([{ role: "user", content: prompt }], {
+        system,
+        signal,
+        onChunk: onToken,
+        contextMode: "open",
+        includeRefs: false,
+      });
     }
     const endpoint =
       provider === "openrouter"
@@ -343,7 +350,7 @@ async function callProvider(
     return out;
   }
 
-  // Ollama local server (supports NDJSON streaming, num_ctx=4096, and 5m keep_alive)
+  // Ollama local server (supports NDJSON streaming, configurable num_ctx, and 10m keep_alive)
   const base = (cfg.ollamaUrl || "http://localhost:11434").replace(/\/+$/, "");
   const wantsStream = Boolean(onToken && !jsonMode);
   const res = await fetch(`${base}/api/chat`, {
@@ -353,8 +360,8 @@ async function callProvider(
     body: JSON.stringify({
       model: slot.model || "qwen2.5:1.5b",
       stream: wantsStream,
-      keep_alive: "5m",
-      options: { num_ctx: 4096, temperature: 0.3 },
+      keep_alive: "10m",
+      options: { num_ctx: cfg.ollamaNumCtx ?? 8192, temperature: jsonMode ? 0.2 : 0.4 },
       ...(jsonMode ? { format: "json" } : {}),
       messages: [
         { role: "system", content: system },

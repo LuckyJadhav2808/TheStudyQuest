@@ -1,4 +1,4 @@
-export type TutorStage = "PROBE" | "TEACH" | "PRACTICE" | "TEST" | "PLAN";
+export type TutorStage = "FREE" | "PROBE" | "TEACH" | "PRACTICE" | "TEST" | "PLAN";
 export type ConceptStatus = "locked" | "probing" | "learning" | "mastered";
 export type EdgeRelation = "prerequisite" | "related" | "implements";
 export type QuestionFormat = "mcq" | "short_answer" | "code_trace" | "viva";
@@ -174,6 +174,7 @@ export interface LlmRouterConfig {
     groq: string;
   };
   ollamaUrl: string;
+  ollamaNumCtx?: number;
 }
 
 export interface SolverTraceResult {

@@ -38,7 +38,7 @@ export interface SlashItem {
   subtitle: string;
   category: SlashCategory;
   keywords: string[];
-  command: (ctx: { editor: Editor; range: Range; openMermaid?: () => void }) => void;
+  command: (ctx: { editor: Editor; range: Range; openMermaid?: () => void; openAiPrompt?: () => void }) => void;
 }
 
 const insertText = (editor: Editor, range: Range, text: string) => {
@@ -46,6 +46,17 @@ const insertText = (editor: Editor, range: Range, text: string) => {
 };
 
 export const SLASH_ITEMS: SlashItem[] = [
+  {
+    id: "ai-write",
+    title: "Ask AI / Write note",
+    subtitle: "Prompt AI to write full notes, diagrams, or tables",
+    category: "Block",
+    keywords: ["ai", "ask", "write", "generate", "prompt", "diagram", "mermaid", "gpt", "ollama"],
+    command: ({ editor, range, openAiPrompt }) => {
+      editor.chain().focus().deleteRange(range).run();
+      openAiPrompt?.();
+    },
+  },
   {
     id: "h1",
     title: "Heading 1",

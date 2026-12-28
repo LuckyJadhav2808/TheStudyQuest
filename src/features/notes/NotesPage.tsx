@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { format, startOfDay, subDays } from "date-fns";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { Cards, Clock, FileText, FolderSimple, PencilSimple, Plus, PushPin, Trash, UploadSimple, X } from "@phosphor-icons/react";
+import { Cards, Clock, FileText, FolderSimple, PencilSimple, Plus, PushPin, Sparkle, Trash, UploadSimple, X } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
 import { Empty, PageFrame, Segmented, Skeleton } from "@/components/ui/misc";
@@ -16,7 +16,16 @@ import { deleteWithUndo, useRows } from "@/features/shared/hooks";
 import { MarkdownView } from "@/lib/MarkdownView";
 import { hydrateCloudRow } from "@/lib/cloudSync";
 import { useIsDesktop } from "@/components/ui/useMedia";
+import {
+  buildPrintPageCss,
+  computeReadingStats,
+  DEFAULT_EXPORT_OPTIONS,
+  extractTocHeadings,
+  isDarkExportTheme,
+  type ExportOptions,
+} from "./exportHelpers";
 import { importMarkdownFiles, importMarkdownText } from "./noteActions";
+import { collectNoteTags, filterAndSortNotes, type NoteSortKey } from "./notesHubHelpers";
 import { NoteEditor } from "./NoteEditor";
 import { FlashcardReviewModal } from "./FlashcardReviewModal";
 
@@ -39,14 +48,18 @@ export function NotesPage() {
   const rawFolders = useRows(foldersRepo);
   const folders = useMemo(() => rawFolders ?? [], [rawFolders]);
   const [id, setId] = useQueryState("id");
+  const [aiLaunch, setAiLaunch] = useQueryState("ai");
   const [q, setQ] = useState("");
   const [folder, setFolder] = useState("all");
+  const [activeTag, setActiveTag] = useState("all");
+  const [sortBy, setSortBy] = useState<NoteSortKey>("updated_desc");
   const [folderPeriod, setFolderPeriod] = useState<"all" | "today" | "week">("all");
   const [notePeriod, setNotePeriod] = useState<TimeFilter>("all");
   const [dock, setDock] = useState<"" | keyof typeof DOCK>("");
   const [focusMode, setFocusMode] = useState(false);
-  const [print, setPrint] = useState({ theme: "modern" });
+  const [print, setPrint] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
   const [rename, setRename] = useState<string | null>(null);
+  const [renameFolder, setRenameFolder] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [pasteMd, setPasteMd] = useState("");
   const [newFolder, setNewFolder] = useState(false);
@@ -67,22 +80,22 @@ export function NotesPage() {
     return ms;
   }, [notes]);
 
+  const allTags = useMemo(() => collectNoteTags(notes ?? [], 12), [notes]);
+
   const filtered = useMemo(() => {
     const todayStart = startOfDay(new Date()).getTime();
     const weekStart = startOfDay(subDays(new Date(), 6)).getTime();
     const query = q.trim();
     const matchedIds = query ? new Set(searchIndex.search(query).map((r) => String(r.id))) : null;
-    return (notes ?? [])
-      .filter((n) => {
-        if (folder !== "all" && n.folderId !== folder) return false;
-        if (matchedIds && !matchedIds.has(n.id)) return false;
-        if (notePeriod === "today") return n.updatedAt >= todayStart;
-        if (notePeriod === "week") return n.updatedAt >= weekStart;
-        if (notePeriod === "earlier") return n.updatedAt < weekStart;
-        return true;
-      })
-      .sort((a, b) => Number(b.pinned ?? 0) - Number(a.pinned ?? 0) || b.updatedAt - a.updatedAt);
-  }, [notes, q, folder, notePeriod, searchIndex]);
+    return filterAndSortNotes(notes ?? [], {
+      folderId: folder,
+      tag: activeTag,
+      matchedIds,
+      minUpdatedAt: notePeriod === "today" ? todayStart : notePeriod === "week" ? weekStart : undefined,
+      maxUpdatedAt: notePeriod === "earlier" ? weekStart : undefined,
+      sort: sortBy,
+    });
+  }, [notes, q, folder, activeTag, notePeriod, sortBy, searchIndex]);
 
   const visibleFolders = useMemo(() => {
     const todayStart = startOfDay(new Date()).getTime();
@@ -94,7 +107,7 @@ export function NotesPage() {
     });
   }, [folders, folderPeriod]);
 
-  // Delete empty untitled notes when leaving /notes
+  // Delete empty untitled notes only if they have no folder and no tags
   const notesRef = useRef(notes);
   useEffect(() => {
     notesRef.current = notes;
@@ -102,7 +115,11 @@ export function NotesPage() {
   useEffect(() => {
     return () => {
       const empties = (notesRef.current ?? []).filter(
-        (n) => (n.title === "Untitled note" || !n.title.trim()) && !n.content.trim()
+        (n) =>
+          (n.title === "Untitled note" || !n.title.trim()) &&
+          !n.content.trim() &&
+          !n.folderId &&
+          n.tags.length === 0
       );
       for (const n of empties) {
         void notesRepo.remove(n.id);
@@ -135,12 +152,13 @@ export function NotesPage() {
 
   const current = notes.find((n) => n.id === id);
 
-  const create = async () => {
+  const create = async (openAi = false) => {
     const existingEmpty = notes.find(
       (n) => (n.title === "Untitled note" || !n.title.trim()) && !n.content.trim()
     );
     if (existingEmpty) {
       void setId(existingEmpty.id);
+      if (openAi) void setAiLaunch("1");
       return;
     }
     const n = await notesRepo.add({
@@ -150,6 +168,7 @@ export function NotesPage() {
       folderId: folder === "all" ? null : folder,
     });
     void setId(n.id);
+    if (openAi) void setAiLaunch("1");
   };
 
   const onDrop = async (e: React.DragEvent) => {
@@ -158,8 +177,8 @@ export function NotesPage() {
     if (nid) void setId(nid);
   };
 
-  const printNow = (theme: string) => {
-    setPrint({ theme });
+  const printNow = (opts: ExportOptions) => {
+    setPrint(opts);
     setTimeout(async () => {
       const root = document.getElementById("print-root");
       if (root) {
@@ -231,8 +250,16 @@ export function NotesPage() {
           />
           <button
             type="button"
+            className="btn btn-ghost btn-sm gap-1.5"
+            onClick={() => void create(true)}
+            title="Create a new note and open Ask AI immediately"
+          >
+            <Sparkle size={14} weight="fill" className="text-[var(--domain-notes-text)]" /> AI Note
+          </button>
+          <button
+            type="button"
             className="btn btn-lime btn-sm gap-1.5"
-            onClick={() => void create()}
+            onClick={() => void create(false)}
           >
             <Plus size={15} weight="bold" /> New note
           </button>
@@ -262,25 +289,55 @@ export function NotesPage() {
               const count = notes.filter((n) => n.folderId === f.id).length;
               const active = folder === f.id;
               return (
-                <button
+                <div
                   key={f.id}
-                  type="button"
-                  onClick={() => setFolder(active ? "all" : f.id)}
-                  className={`min-w-[168px] shrink-0 sm:min-w-0 flex flex-col justify-between rounded-2xl border-[1.5px] p-3 text-left transition-colors duration-150 ${
+                  className={`group min-w-[168px] shrink-0 sm:min-w-0 flex flex-col justify-between rounded-2xl border-[1.5px] p-3 text-left transition-colors duration-150 ${
                     CARD_TINTS[idx % CARD_TINTS.length]
                   } ${active ? "border-border-strong ring-2 ring-primary shadow-sm" : "border-border-strong/20 hover:border-border-strong"}`}
                 >
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="grid size-8 place-items-center rounded-xl border border-border-strong/30 bg-surface/80 text-fg">
+                    <button
+                      type="button"
+                      onClick={() => setFolder(active ? "all" : f.id)}
+                      className="grid size-8 place-items-center rounded-xl border border-border-strong/30 bg-surface/80 text-fg"
+                      aria-label={`Open folder ${f.name}`}
+                    >
                       <FolderSimple size={16} weight="duotone" />
-                    </span>
-                    <span className="pill bg-surface/80 text-[13px] font-bold num">{count}</span>
+                    </button>
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        aria-label={`Rename folder ${f.name}`}
+                        onClick={() => setRenameFolder(f.id)}
+                        className="grid size-6 place-items-center rounded-full opacity-70 hover:bg-surface/80 hover:opacity-100 transition"
+                      >
+                        <PencilSimple size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete folder ${f.name}`}
+                        onClick={async () => {
+                          const members = notes.filter((n) => n.folderId === f.id);
+                          for (const m of members) await notesRepo.update(m.id, { folderId: null });
+                          if (folder === f.id) setFolder("all");
+                          await foldersRepo.remove(f.id);
+                        }}
+                        className="grid size-6 place-items-center rounded-full opacity-70 hover:bg-surface/80 hover:opacity-100 transition"
+                      >
+                        <Trash size={12} />
+                      </button>
+                      <span className="pill bg-surface/80 text-[12px] font-bold num ml-0.5">{count}</span>
+                    </div>
                   </div>
-                  <div>
+                  <button
+                    type="button"
+                    onClick={() => setFolder(active ? "all" : f.id)}
+                    className="w-full text-left"
+                  >
                     <p className="truncate text-sm font-extrabold text-fg">{f.name}</p>
                     <p className="text-[13px] text-muted num">{format(f.updatedAt, "d MMM yyyy")}</p>
-                  </div>
-                </button>
+                  </button>
+                </div>
               );
             })}
             <button
@@ -301,6 +358,17 @@ export function NotesPage() {
               My Notes <span className="text-xs font-bold text-muted num ml-1">({filtered.length})</span>
             </h2>
             <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Sort notes"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as NoteSortKey)}
+                className="input !min-h-8 !w-auto !py-1 !px-2.5 text-xs font-bold"
+              >
+                <option value="updated_desc">Recent</option>
+                <option value="title_asc">A–Z</option>
+                <option value="created_desc">Newest created</option>
+                <option value="updated_asc">Oldest edited</option>
+              </select>
               <button
                 type="button"
                 onClick={() => setReviewOpen(true)}
@@ -322,6 +390,36 @@ export function NotesPage() {
               />
             </div>
           </div>
+
+          {allTags.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setActiveTag("all")}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                  activeTag === "all"
+                    ? "border-border-strong bg-primary text-on-primary"
+                    : "border-line bg-surface text-muted hover:text-fg"
+                }`}
+              >
+                All tags
+              </button>
+              {allTags.map(({ tag, count }) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setActiveTag(activeTag === tag ? "all" : tag)}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                    activeTag === tag
+                      ? "border-border-strong bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]"
+                      : "border-line bg-surface text-muted hover:text-fg"
+                  }`}
+                >
+                  #{tag} <span className="opacity-60 num">{count}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {filtered.length === 0 ? (
             <div ref={notesGridRef} className="rounded-2xl border border-line/40 bg-surface-2/50 p-6">
@@ -434,6 +532,8 @@ export function NotesPage() {
           key={current.id}
           note={current}
           folderName={folders.find((f) => f.id === current.folderId)?.name}
+          autoOpenAi={aiLaunch === "1"}
+          onAiAutoOpened={() => void setAiLaunch(null)}
           onBack={() => {
             setDock("");
             setFocusMode(false);
@@ -520,14 +620,61 @@ export function NotesPage() {
       )}
       <FlashcardReviewModal open={reviewOpen} onClose={() => setReviewOpen(false)} />
 
-      <div id="print-root" className={`hidden print:block print-${print.theme}`}>
-        {current && (
-          <>
-            <h1 style={{ fontSize: 28, fontWeight: 800 }}>{current.title}</h1>
-            <p style={{ opacity: 0.7, fontSize: 12 }}>StudyQuest · {format(Date.now(), "d MMMM yyyy")}</p>
-            <MarkdownView source={current.content} />
-          </>
-        )}
+      <style media="print">{buildPrintPageCss(print)}</style>
+      <div
+        id="print-root"
+        className={`hidden print:block print-${print.theme} print-density-${print.density} ${
+          print.columns === 2 ? "print-cols-2" : ""
+        } ${print.includeMarginNotes ? "" : "print-hide-margin-notes"}`}
+      >
+        {current && (() => {
+          const stats = computeReadingStats(current.content);
+          const toc = print.includeToc ? extractTocHeadings(current.content) : [];
+          const folderLabel = folders.find((f) => f.id === current.folderId)?.name;
+          return (
+            <>
+              {print.includeHeader && (
+                <header style={{ marginBottom: 16, paddingBottom: 10, borderBottom: "1.5px solid currentColor", opacity: 0.95 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, marginBottom: 6, fontSize: 11, opacity: 0.72 }}>
+                    <span style={{ fontWeight: 800, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+                      {folderLabel || "StudyQuest Note"}
+                    </span>
+                    <span>· {format(current.updatedAt, "d MMMM yyyy")}</span>
+                    <span>· {stats.words} words · ~{stats.readMinutes} min read</span>
+                    {current.tags.map((t) => (
+                      <span key={t} style={{ border: "1px solid currentColor", borderRadius: 999, padding: "0 7px", fontSize: 10, fontWeight: 700 }}>
+                        #{t}
+                      </span>
+                    ))}
+                  </div>
+                  <h1 style={{ fontSize: print.density === "compact" ? 22 : 28, fontWeight: 800, margin: 0, lineHeight: 1.15 }}>
+                    {current.title || "Untitled note"}
+                  </h1>
+                </header>
+              )}
+              {toc.length > 0 && (
+                <nav style={{ marginBottom: 16, padding: "10px 14px", border: "1px solid rgba(128,128,128,0.35)", borderRadius: 10, fontSize: 12 }}>
+                  <strong style={{ fontSize: 10, textTransform: "uppercase", letterSpacing: "0.06em", opacity: 0.75 }}>Contents</strong>
+                  <ul style={{ margin: "6px 0 0", paddingLeft: 16, listStyle: "none" }}>
+                    {toc.map((h) => (
+                      <li key={h.id} style={{ paddingLeft: h.level === 3 ? 14 : 0, opacity: h.level === 3 ? 0.8 : 1, marginTop: 2 }}>
+                        {h.text}
+                      </li>
+                    ))}
+                  </ul>
+                </nav>
+              )}
+              <div className="print-body">
+                <MarkdownView source={current.content} dark={isDarkExportTheme(print.theme)} />
+              </div>
+              {print.includeFooter && (
+                <footer style={{ marginTop: 22, paddingTop: 10, borderTop: "1px solid rgba(128,128,128,0.28)", fontSize: 10, opacity: 0.6, textAlign: "center" }}>
+                  Made with StudyQuest Notes
+                </footer>
+              )}
+            </>
+          );
+        })()}
       </div>
 
       <Modal open={importOpen} onClose={() => setImportOpen(false)} title="Import Note">
@@ -594,6 +741,30 @@ export function NotesPage() {
             className="input"
             autoFocus
             defaultValue={notes.find((n) => n.id === rename)?.title}
+          />
+          <button className="btn btn-lime" type="submit">
+            Save
+          </button>
+        </form>
+      </Modal>
+
+      <Modal open={renameFolder !== null} onClose={() => setRenameFolder(null)} title="Rename folder">
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = new FormData(e.currentTarget).get("fname");
+            if (renameFolder && typeof v === "string" && v.trim()) {
+              void foldersRepo.update(renameFolder, { name: v.trim() });
+            }
+            setRenameFolder(null);
+          }}
+        >
+          <input
+            name="fname"
+            className="input"
+            autoFocus
+            defaultValue={folders.find((f) => f.id === renameFolder)?.name}
           />
           <button className="btn btn-lime" type="submit">
             Save

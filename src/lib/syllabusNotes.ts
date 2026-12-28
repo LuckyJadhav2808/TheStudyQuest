@@ -1,5 +1,6 @@
 "use client";
-import { askAI } from "./aiClient";
+import { streamAI } from "./aiClient";
+import { NOTE_AUTHOR_SYSTEM, stripOuterMarkdownFence } from "./aiPrompting";
 
 /** Splits pasted syllabus text into individual topic strings without dropping items. */
 export function splitSyllabusTopics(raw: string): string[] {
@@ -76,35 +77,13 @@ export function batchItems<T>(items: T[], batchSize = 2): T[][] {
   return out;
 }
 
-function stripOuterMarkdownFence(text: string): string {
-  return text
-    .trim()
-    .replace(/^```(?:markdown|md)?\s*\n/i, "")
-    .replace(/\n```\s*$/i, "")
-    .trim();
-}
-
-const SYSTEM_PROMPT = [
-  "You are an expert study-note author for StudyQuest.",
-  "Write clear, complete, exam-ready Markdown notes in English unless the user specifies another language.",
-  "Never skip or merge any requested syllabus topic — create a dedicated `## <Topic>` section for every single topic.",
-  "Use StudyQuest visual formatting naturally:",
-  "- Highlight 1-2 key phrases per section with ==double equals==.",
-  "- Underline key terms with <u>term</u> or <span class=\"u-wavy\">tricky term</span>.",
-  "- Add short margin callouts on key exam points like <span class=\"margin-note\">← Exam Q!</span>.",
-  "- Include Markdown comparison tables whenever comparing types, pros/cons, or models.",
-  "- Include hand-drawn sketch diagrams using ```sketch blocks (types: staircase, pyramid, mindmap, compare, stat) or ```mermaid flowcharts when helpful.",
-  "Exact ```sketch formats:",
-  "```sketch\ntype: staircase\ntitle: Progression\n- Step 1 | Short sub\n- Step 2 | Short sub\n```\nOR\n```sketch\ntype: compare\nleft: A | Detail\nright: B | Detail\ncaption: Summary\n```\nOR\n```sketch\ntype: mindmap\ncenter: Topic\n- Branch 1 | Note\n- Branch 2 | Note\n- Branch 3 | Note\n- Branch 4 | Note\n```",
-  "Output ONLY clean Markdown content (no outer ```markdown wrapper, no preamble).",
-].join("\n");
-
-/** Generates complete, visual StudyQuest notes for all syllabus topics in batches via Cloud AI. */
+/** Generates complete, visual StudyQuest notes for all syllabus topics in batches via any active AI engine. */
 export async function generateSyllabusNotesWithCloud(
   topics: string[],
   noteTitle: string,
   onProgress?: (pct: number, status?: string) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  onChunk?: (partial: string) => void
 ): Promise<{ markdown: string; aborted: boolean; completedBatches: number; totalBatches: number }> {
   const batches = batchItems(topics, 2);
   const sections: string[] = [];
@@ -125,13 +104,25 @@ export async function generateSyllabusNotesWithCloud(
       `Generate comprehensive, well-structured study notes covering ALL of the following syllabus topics (do not omit any point):`,
       topicList,
       "",
-      "For each topic include: clear definition, bulleted characteristics/steps, real-life example, ==highlights==, <u>underlines</u>, at least one Markdown table or ```sketch / ```mermaid diagram across this batch, and an Expected Exam Question with <span class=\"margin-note\">← Exam Q!</span>.",
+      "For each topic include: clear definition, full mechanism/intuition, bulleted characteristics/steps, real-life example, ==highlights==, <u>underlines</u>, at least one Markdown comparison table or ```sketch / ```mermaid diagram across this batch, and Expected Exam Questions with <span class=\"margin-note\">← Exam Q!</span>.",
     ]
       .filter(Boolean)
       .join("\n");
 
     try {
-      const raw = await askAI(prompt, SYSTEM_PROMPT, undefined, signal);
+      const prior = sections.join("\n\n---\n\n");
+      const raw = await streamAI([{ role: "user", content: prompt }], {
+        system: NOTE_AUTHOR_SYSTEM,
+        contextMode: "open",
+        includeRefs: false,
+        signal,
+        onChunk: onChunk
+          ? (partial) => {
+              const body = stripOuterMarkdownFence(partial);
+              onChunk(prior ? `${prior}\n\n---\n\n${body}` : body);
+            }
+          : undefined,
+      });
       const cleaned = stripOuterMarkdownFence(raw);
       if (cleaned) sections.push(cleaned);
     } catch (err) {

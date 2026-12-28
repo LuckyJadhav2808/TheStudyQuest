@@ -1,4 +1,5 @@
 "use client";
+import { buildTutorStageInstruction, formatTutorHistory, MERMAID_ARCHITECT_SYSTEM } from "@/lib/aiPrompting";
 import { retrieveCombinedContext, retrieveWorkspaceContext } from "@/lib/ingestion/retriever";
 import { routeCompletion, routeJson } from "@/lib/llm-router";
 import { solveNaturalMathPrompt } from "@/lib/mathSolver";
@@ -585,7 +586,7 @@ export async function generateQuizOrMimicExam(opts: {
   const prompt =
     opts.mode === "mimic"
       ? `Extract the phrasing style, marks distribution, and difficulty curve from this past paper excerpt:
-${(opts.pastPaperText ?? "").slice(0, 3500)}
+${(opts.pastPaperText ?? "").slice(0, 15000)}
 
 Now generate a brand-new Mimic Mock Paper grounded in the student's current notes:
 ${contextText}
@@ -670,20 +671,31 @@ export async function runTutorChatTurn(opts: {
   history: TutorMessage[];
   sessionSummary?: string;
   summarizedCount?: number;
+  /** "open" = unrestricted LLM knowledge; "sources" = ground in uploaded workspace chunks. */
+  contextMode?: "open" | "sources";
   onToken?: (partial: string) => void;
   signal?: AbortSignal;
-}): Promise<{ reply: string; citations: Citation[]; summary?: string; summarizedCount?: number }> {
+}): Promise<{ reply: string; citations: Citation[]; summary?: string; summarizedCount?: number; providerUsed?: string }> {
   const { workspace, stage, userPrompt, chunks, nodes, lessonPlan, history, sessionSummary, summarizedCount, onToken, signal } = opts;
+  const contextMode = opts.contextMode ?? (stage === "FREE" ? "open" : chunks.length > 0 ? "sources" : "open");
 
-  const [{ chunks: retrieved, citations }, rolled] = await Promise.all([
-    Promise.resolve(retrieveWorkspaceContext(userPrompt, chunks, 5)),
+  const [retrievedRes, rolled] = await Promise.all([
+    Promise.resolve(
+      contextMode === "sources"
+        ? retrieveWorkspaceContext(userPrompt, chunks, 6)
+        : { chunks: [] as KnowledgeChunk[], citations: [] as Citation[], contextText: "" }
+    ),
     maybeSummarizeSession(history, sessionSummary, summarizedCount, signal),
   ]);
-  const codeChunks = chunks.filter((c) => CODE_FILE_RE.test(c.sourceFileName)).slice(0, 3);
+  const { chunks: retrieved, citations } = retrievedRes;
+  const codeChunks =
+    contextMode === "sources"
+      ? chunks.filter((c) => CODE_FILE_RE.test(c.sourceFileName)).slice(0, 4)
+      : [];
   const combinedChunks = Array.from(new Map([...retrieved, ...codeChunks].map((c) => [c.id, c])).values());
 
   const contextBlock = combinedChunks
-    .map((c) => `[${c.sourceFileName} p.${c.pageNumber} · ${c.sectionTitle}]\n${c.content.slice(0, 900)}`)
+    .map((c) => `[${c.sourceFileName} p.${c.pageNumber} · ${c.sectionTitle}]\n${c.content.slice(0, 2400)}`)
     .join("\n\n");
 
   const weakTopics = nodes
@@ -698,50 +710,57 @@ export async function runTutorChatTurn(opts: {
     .slice(0, 6);
 
   const planTopics = lessonPlan.map((s, i) => `${i + 1}. ${s.title} [${s.status}]`).join(" | ");
-  const recentHistory = history
-    .slice(-4)
-    .map((m) => `${m.role === "user" ? "Student" : "Tutor"}: ${m.content.slice(0, 400)}`)
-    .join("\n");
+  const recentHistory = formatTutorHistory(history, 16);
 
-  const stageInstruction =
-    stage === "PROBE"
-      ? "You are in PROBE mode. Ask one concise conceptual MCQ question with 4 options (A-D) plus option E) 'I don't know — teach me this' based on the student's prompt or weak topics."
-      : stage === "PRACTICE"
-        ? "You are in PRACTICE mode. Give one focused practice question, code-trace, or problem from the uploaded material (explicitly targeting any listed past misconceptions), or evaluate the student's submitted answer with clear step-by-step feedback."
-        : stage === "TEST"
-          ? "You are in TEST mode (exam proctor). Present one exam-level question without hints, or strictly grade the student's submitted answer out of 10 with rubric feedback."
-          : "You are in TEACH mode. Teach topics ONE BY ONE in logical order (prioritizing weak/IDK topics and re-checking any past misconceptions). Always include a concise ```mermaid flowchart or stateDiagram-v2 when explaining algorithms/processes, plus KaTeX math ($...$ / $$...$$) for formulas. If code files are attached, explain the code line-by-line; if asked for a shorter approach, provide a concise refactored version and compare it. End by asking if they have a question or want the next topic.";
+  const stageInstruction = buildTutorStageInstruction(stage);
 
   const system = `You are StudyQuest's Active AI Tutor for ${workspace.subject} (${workspace.title}).
 ${stageInstruction}
-Only cite [filename p.X] for page numbers present in the retrieved sources below. Always do what the student asks directly.`;
+${contextMode === "sources" ? "Only cite [filename p.X] for page numbers present in the retrieved sources below, and supplement freely with your full knowledge when helpful." : "Draw freely from your full knowledge without restricting yourself to uploaded files."}`;
 
-  const prompt = `Uploaded sources & code:
-${contextBlock || "No files uploaded yet — teach from the student's prompt and core principles."}
-
-Weak / priority topics: ${weakTopics.join("; ") || "None yet"}
-Past misconceptions to re-test until mastery >= 80%: ${activeMisconceptions.join(" | ") || "None"}
-Lesson order: ${planTopics || "Follow syllabus / prompt order"}
-${rolled.summary ? `\nEarlier session summary:\n${rolled.summary}\n` : ""}
-Recent conversation:
-${recentHistory || "(Start of conversation)"}
-
-Student prompt: ${userPrompt}`;
+  const promptParts: string[] = [];
+  if (contextMode === "sources" && contextBlock) {
+    promptParts.push(`Uploaded sources & code:\n${contextBlock}`);
+  }
+  if (stage !== "FREE" && weakTopics.length) {
+    promptParts.push(`Weak / priority topics: ${weakTopics.join("; ")}`);
+  }
+  if (stage !== "FREE" && activeMisconceptions.length) {
+    promptParts.push(`Past misconceptions to re-test until mastery >= 80%: ${activeMisconceptions.join(" | ")}`);
+  }
+  if (stage !== "FREE" && planTopics) {
+    promptParts.push(`Lesson order: ${planTopics}`);
+  }
+  if (rolled.summary) {
+    promptParts.push(`Earlier session summary:\n${rolled.summary}`);
+  }
+  promptParts.push(`Conversation history:\n${recentHistory}`);
+  promptParts.push(`Student prompt: ${userPrompt}`);
 
   const res = await routeCompletion({
     tier: stage === "PROBE" ? "fast" : "strong",
     system,
-    prompt,
+    prompt: promptParts.join("\n\n"),
     onToken,
     signal,
   });
 
-  const { cleanReply, grounded } = filterGroundedCitations(res.text, citations);
+  if (contextMode === "sources" && citations.length > 0) {
+    const { cleanReply, grounded } = filterGroundedCitations(res.text, citations);
+    return {
+      reply: cleanReply,
+      citations: grounded,
+      summary: rolled.summary,
+      summarizedCount: rolled.summarizedCount,
+      providerUsed: res.providerUsed,
+    };
+  }
   return {
-    reply: cleanReply,
-    citations: grounded,
+    reply: res.text,
+    citations: [],
     summary: rolled.summary,
     summarizedCount: rolled.summarizedCount,
+    providerUsed: res.providerUsed,
   };
 }
 
@@ -753,21 +772,21 @@ export async function explainAttachedCode(opts: {
   shorterApproach?: boolean;
   onToken?: (partial: string) => void;
   signal?: AbortSignal;
-}): Promise<{ reply: string; citations: Citation[] }> {
+}): Promise<{ reply: string; citations: Citation[]; providerUsed?: string }> {
   const codeChunks = opts.chunks.filter(
     (c) => CODE_FILE_RE.test(c.sourceFileName) && (!opts.fileName || c.sourceFileName === opts.fileName)
   );
   const targetName = opts.fileName || codeChunks[0]?.sourceFileName || "attached code";
   const codeBody = codeChunks
-    .slice(0, 4)
+    .slice(0, 8)
     .map((c) => c.content)
     .join("\n")
-    .slice(0, 3200);
+    .slice(0, 12000);
 
   const { contextText, citations } = retrieveWorkspaceContext(
-    `${opts.workspace.subject} ${targetName} ${codeBody.slice(0, 240)}`,
+    `${opts.workspace.subject} ${targetName} ${codeBody.slice(0, 320)}`,
     opts.chunks.filter((c) => !CODE_FILE_RE.test(c.sourceFileName)),
-    3
+    4
   );
 
   const prompt = opts.shorterApproach
@@ -781,7 +800,7 @@ ${contextText || "General principles."}
 
 1. Provide a **cleaner, shorter refactored version** of this code while keeping identical behavior.
 2. Add a Markdown comparison table: | Aspect | Original | Shorter Approach | Why It Works |.
-3. Include a concise \`\`\`mermaid flowchart of the algorithm.`
+3. Include a valid \`\`\`mermaid flowchart showing the execution flow (double-quote node labels with parentheses/special chars).`
     : `File: ${targetName}
 Code:
 \`\`\`
@@ -792,16 +811,16 @@ ${contextText || "General principles."}
 
 Produce:
 1. A **Code-to-Theory Line-by-Line Mapping** Markdown table: | Line(s) | Code | Underlying Theory / Concept | Exam Trap |.
-2. A concise \`\`\`mermaid flowchart showing the execution flow.`;
+2. A valid \`\`\`mermaid flowchart showing the execution flow (double-quote node labels with parentheses/special chars).`;
 
   const res = await routeCompletion({
     tier: "strong",
-    system: `You are StudyQuest's Code-to-Theory Lab Tutor for ${opts.workspace.subject}. Be crisp, accurate, and exam-focused.`,
+    system: `You are StudyQuest's Code-to-Theory Lab Tutor for ${opts.workspace.subject}. Give thorough, accurate explanations with clean diagrams.\n${MERMAID_ARCHITECT_SYSTEM.replace("Output ONLY a single valid ```mermaid ... ``` code block with zero preamble or explanation outside the fence.", "When including Mermaid diagrams, follow these syntax rules strictly:")}`,
     prompt,
     onToken: opts.onToken,
     signal: opts.signal,
   });
 
   const { cleanReply, grounded } = filterGroundedCitations(res.text, citations);
-  return { reply: cleanReply, citations: grounded };
+  return { reply: cleanReply, citations: grounded, providerUsed: res.providerUsed };
 }

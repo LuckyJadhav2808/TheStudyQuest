@@ -1,17 +1,20 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Microphone, PaperPlaneTilt, Plus, SpeakerHigh, Trash } from "@phosphor-icons/react";
+import { NotePencil, Microphone, PaperPlaneTilt, Plus, SpeakerHigh, Trash } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";
 import { BentoCard } from "@/components/shell/BentoCard";
 import { useUI } from "@/components/shell/ui-store";
 import { EmptyState, HeroCard } from "@/components/ui/design-primitives";
 import { PageFrame } from "@/components/ui/misc";
 import { Select } from "@/components/ui/fields";
-import { chatRepo } from "@/core/repos";
+import { chatRepo, notesRepo } from "@/core/repos";
+import { emit } from "@/core/events";
 import type { ChatMessage, ChatThread } from "@/core/types";
 import { PERSONAS, getPersona } from "@/content/personas";
 import { deleteWithUndo, useRows } from "@/features/shared/hooks";
-import { AiError, streamAI } from "@/lib/aiClient";
+import { extractAutoTitle } from "@/features/notes/noteActions";
+import { strobiSay } from "@/features/strobi/toast";
+import { AiError, getLastAiEngine, streamAI, type AiContextMode } from "@/lib/aiClient";
 import { MarkdownView } from "@/lib/MarkdownView";
 
 const CHAT_PROMPTS = [
@@ -30,6 +33,8 @@ export function ChatPage() {
   const threads = useRows(chatRepo) ?? [];
   const [id, setId] = useState<string | null>(null);
   const [persona, setPersona] = useState("sage");
+  const [contextMode, setContextMode] = useState<AiContextMode>("open");
+  const [lastEngine, setLastEngine] = useState("");
   const [input, setInput] = useState("");
   const [live, setLive] = useState<string | null>(null);
   const [err, setErr] = useState<AiError | null>(null);
@@ -49,7 +54,14 @@ export function ChatPage() {
     setLive("");
     abort.current = new AbortController();
     try {
-      const full = await streamAI(msgs.map(({ role, content }) => ({ role, content })), { system: getPersona(t.persona).system, signal: abort.current.signal, onChunk: setLive });
+      const full = await streamAI(msgs.map(({ role, content }) => ({ role, content })), {
+        system: getPersona(t.persona).system,
+        contextMode,
+        includeRefs: contextMode !== "open",
+        signal: abort.current.signal,
+        onChunk: setLive,
+      });
+      setLastEngine(getLastAiEngine());
       await chatRepo.update(t.id, { messages: [...msgs, { role: "assistant", content: full, at: Date.now() }] });
     } catch (e) { if (e instanceof AiError) setErr(e); else if (!(e instanceof DOMException)) setErr(new AiError("failed", "Something went wrong.")); }
     setLive(null);
@@ -112,7 +124,25 @@ export function ChatPage() {
             className={`max-w-[92%] rounded-[24px] p-3.5 ${m.role === "user" ? "ml-auto bg-primary text-on-primary" : "bg-surface border border-line/30"}`}
           >
             {m.role === "user" ? <p className="whitespace-pre-wrap text-sm">{m.content}</p> : <MarkdownView source={m.content} className="!text-sm" />}
-            {m.role === "assistant" && m.at > 0 && <button className="mt-1.5 text-[13px] text-muted hover:text-fg" aria-label="Read aloud" onClick={() => speak(m.content)}><SpeakerHigh size={14} className="mr-1 inline" />Read aloud</button>}
+            {m.role === "assistant" && m.at > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                <button className="text-[13px] text-muted hover:text-fg" aria-label="Read aloud" onClick={() => speak(m.content)}>
+                  <SpeakerHigh size={14} className="mr-1 inline" />Read aloud
+                </button>
+                <button
+                  className="text-[13px] text-muted hover:text-fg"
+                  aria-label="Save response as note"
+                  onClick={async () => {
+                    const title = extractAutoTitle(m.content, cur?.title || "AI Study Note");
+                    const created = await notesRepo.add({ title, content: m.content, tags: ["ai"] });
+                    emit("note.created", { title: created.title });
+                    strobiSay(`Saved "${created.title}" to Notes`, "tip");
+                  }}
+                >
+                  <NotePencil size={14} className="mr-1 inline" />Save to Notes
+                </button>
+              </div>
+            )}
           </div>
         ))}
         {err && (
@@ -121,6 +151,18 @@ export function ChatPage() {
         <div ref={end} />
       </div>
       <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(input); }}>
+        <button
+          type="button"
+          onClick={() => setContextMode((m) => (m === "open" ? "notes" : "open"))}
+          className={`chip shrink-0 !min-h-10 text-xs font-bold transition ${
+            contextMode === "notes"
+              ? "border-border-strong bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]"
+              : "bg-surface text-muted hover:text-fg"
+          }`}
+          title={lastEngine ? `Last engine: ${lastEngine}` : "Open AI uses full LLM knowledge. + Notes grounds answers in your saved notes."}
+        >
+          {contextMode === "notes" ? "+ Notes" : "Open AI"}
+        </button>
         <button type="button" className={`btn btn-icon shrink-0 ${listening ? "bg-[var(--domain-quests-fill)]" : ""}`} aria-label="Voice input" onClick={voice}><Microphone size={20} /></button>
         <input className="input" aria-label="Message" placeholder="Type your question" value={input} onChange={(e) => setInput(e.target.value)} />
         {live !== null ? <button type="button" className="btn shrink-0" onClick={() => abort.current?.abort()}>Stop</button> : <button className="btn btn-lime btn-icon shrink-0" type="submit" aria-label="Send"><PaperPlaneTilt size={20} weight="fill" /></button>}

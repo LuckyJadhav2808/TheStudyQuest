@@ -1,7 +1,9 @@
 "use client";
+import { sanitizeMermaidCode } from "./aiPrompting";
 import { renderSketchSvg } from "./sketchDiagram";
 
 export type DiagramKind = "mermaid" | "plantuml" | "markmap" | "sketch";
+export type MermaidLook = "classic" | "handDrawn";
 
 const MAX_CACHE = 80;
 const svgCache = new Map<string, string>();
@@ -43,11 +45,12 @@ export function normalizeDiagramLang(lang?: string | null): DiagramKind | null {
 export async function renderCachedDiagramSvg(
   kind: "mermaid" | "plantuml" | "sketch",
   source: string,
-  dark: boolean
+  dark: boolean,
+  look: MermaidLook = "classic"
 ): Promise<string> {
-  const trimmed = source.trim();
+  const trimmed = kind === "mermaid" ? sanitizeMermaidCode(source) : source.trim();
   if (!trimmed) throw new Error("Empty diagram");
-  const key = `${kind}:${dark ? "dark" : "light"}:${trimmed}`;
+  const key = `${kind}:${look}:${dark ? "dark" : "light"}:${trimmed}`;
   const hit = cacheGet(key);
   if (hit) return hit;
 
@@ -62,31 +65,40 @@ export async function renderCachedDiagramSvg(
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: "strict",
-      look: "handDrawn",
-      fontFamily: "var(--font-hand), 'Caveat', cursive, sans-serif",
-      flowchart: { htmlLabels: true, wrappingWidth: 220 },
+      look,
+      fontFamily:
+        look === "handDrawn"
+          ? "var(--font-hand), 'Caveat', cursive, sans-serif"
+          : "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      flowchart: { htmlLabels: true, curve: "basis", padding: 14, wrappingWidth: 260 },
+      sequence: { actorMargin: 45, messageMargin: 32, useMaxWidth: true },
+      er: { useMaxWidth: true },
       markdownAutoWrap: true,
       theme: dark ? "dark" : "base",
       themeVariables: dark
         ? {
             darkMode: true,
             background: "#141414",
-            primaryColor: "#242424",
-            primaryTextColor: "#f9f9f9",
-            primaryBorderColor: "#d94800",
-            lineColor: "#a7a7a7",
-            secondaryColor: "#1a1a1a",
-            tertiaryColor: "#26140a",
+            primaryColor: "#262626",
+            primaryTextColor: "#fafafa",
+            primaryBorderColor: "#e8590c",
+            lineColor: "#b4b4b4",
+            secondaryColor: "#1d2630",
+            tertiaryColor: "#241d29",
+            clusterBkg: "#1a1a1a",
+            clusterBorder: "#404040",
           }
         : {
             darkMode: false,
             background: "#ffffff",
-            primaryColor: "#d9f4dc",
+            primaryColor: "#e7f7ea",
             primaryTextColor: "#141416",
-            primaryBorderColor: "#84d892",
-            lineColor: "#5c5c63",
-            secondaryColor: "#dff3fc",
-            tertiaryColor: "#ebd3fc",
+            primaryBorderColor: "#40a057",
+            lineColor: "#3f3f46",
+            secondaryColor: "#e6f3fc",
+            tertiaryColor: "#f3e8ff",
+            clusterBkg: "#f7f7f5",
+            clusterBorder: "#d4d4d8",
           },
     });
     const { svg } = await mermaid.render(`sq-diag-${++seq}`, trimmed);

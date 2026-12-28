@@ -27,6 +27,7 @@ import { Card, PageFrame, Segmented, Skeleton } from "@/components/ui/misc";
 import { db } from "@/core/db";
 import { flashcardsRepo, notesRepo } from "@/core/repos";
 import { strobiSay } from "@/features/strobi/toast";
+import { extractAutoTitle } from "@/features/notes/noteActions";
 import { buildRevisionMarkdown, exportAnkiTsv, exportRevisionMarkdownFile } from "@/lib/exporters";
 import { ingestFileToChunks, parseTextToChunks } from "@/lib/ingestion/parser";
 import { retrieveWorkspaceContext } from "@/lib/ingestion/retriever";
@@ -68,8 +69,9 @@ import { PredictCardWidget, ProbeCardWidget, VivaCardWidget } from "./Interactiv
 import { LessonDagMap } from "./LessonDagMap";
 
 type StudioTab = "tutor" | "map" | "solver" | "exam" | "bank";
-const STAGES: TutorStage[] = ["PROBE", "TEACH", "PRACTICE", "TEST"];
+const STAGES: TutorStage[] = ["FREE", "PROBE", "TEACH", "PRACTICE", "TEST"];
 const STAGE_LABELS: Record<TutorStage, string> = {
+  FREE: "Free AI",
   PROBE: "1. Probe (MCQ)",
   TEACH: "2. Teach",
   PRACTICE: "3. Practice",
@@ -97,6 +99,8 @@ export function TutorWorkspace() {
   const [byokOpen, setByokOpen] = useState(false);
   const [streamingReply, setStreamingReply] = useState("");
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
+  const [tutorContextMode, setTutorContextMode] = useState<"open" | "sources">("sources");
+  const [lastProviderUsed, setLastProviderUsed] = useState<string>("");
   const abortRef = useRef<AbortController | null>(null);
 
   // Solver state
@@ -544,6 +548,7 @@ export function TutorWorkspace() {
     }
     setTab("tutor");
     const modeHints: Record<TutorStage, string> = {
+      FREE: "Switched to **Free AI** mode. Ask anything freely with full LLM knowledge, diagrams, math, code, and tables — zero stage restrictions.",
       PROBE: "Switched to **Probe (MCQ)** mode.",
       TEACH: "Switched to **Teach** mode. Ask about any topic, type **\"teach next topic\"**, or ask me to explain or shorten your attached code. I will stay in Teach mode until you switch.",
       PRACTICE: "Switched to **Practice** mode. Ask for a problem, trace exercise, or submit your solution for feedback.",
@@ -570,7 +575,8 @@ export function TutorWorkspace() {
 
     // Keep current mode unless user explicitly asks to switch mode
     let targetStage = session.stage;
-    if (/switch to probe|probe mode/i.test(raw)) targetStage = "PROBE";
+    if (/switch to free|free mode|free chat/i.test(raw)) targetStage = "FREE";
+    else if (/switch to probe|probe mode/i.test(raw)) targetStage = "PROBE";
     else if (/switch to teach|teach mode/i.test(raw)) targetStage = "TEACH";
     else if (/switch to practice|practice mode/i.test(raw)) targetStage = "PRACTICE";
     else if (/switch to test|test mode/i.test(raw)) targetStage = "TEST";
@@ -593,7 +599,7 @@ export function TutorWorkspace() {
     setStreamingReply("");
     setBusy(true);
     try {
-      const { reply, citations, summary, summarizedCount } = await runTutorChatTurn({
+      const { reply, citations, summary, summarizedCount, providerUsed } = await runTutorChatTurn({
         workspace: activeWs,
         stage: targetStage,
         userPrompt: raw,
@@ -603,9 +609,11 @@ export function TutorWorkspace() {
         history: withUser.messages,
         sessionSummary: session.summary,
         summarizedCount: session.summarizedCount,
+        contextMode: targetStage === "FREE" && tutorContextMode === "open" ? "open" : tutorContextMode,
         onToken: (partial) => setStreamingReply(partial),
         signal: ctrl.signal,
       });
+      if (providerUsed) setLastProviderUsed(providerUsed);
       const assistantMsg: TutorMessage = {
         id: uid(),
         role: "assistant",
@@ -983,7 +991,29 @@ export function TutorWorkspace() {
               );
             })}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setTutorContextMode((m) => (m === "open" ? "sources" : "open"))}
+              className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold transition ${
+                tutorContextMode === "sources"
+                  ? "border-border-strong bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]"
+                  : "border-line bg-surface text-muted hover:text-fg"
+              }`}
+              title="Open AI uses full LLM knowledge. + Sources grounds answers in uploaded PDFs & notes."
+            >
+              {tutorContextMode === "sources" ? "+ Sources" : "Open AI"}
+            </button>
+            {lastProviderUsed && (
+              <button
+                type="button"
+                onClick={() => setByokOpen(true)}
+                className="rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold text-muted hover:border-border-strong hover:text-fg transition"
+                title="Active model used for last reply — click to configure Router"
+              >
+                {lastProviderUsed}
+              </button>
+            )}
             {noteStale && (
               <button
                 type="button"
@@ -1031,6 +1061,40 @@ export function TutorWorkspace() {
                     }`}
                   >
                     <MarkdownView source={m.content} className="!text-xs" />
+
+                    {m.role === "assistant" && !m.interactiveCard && m.content.trim().length > 40 && (
+                      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line/25 pt-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const title = extractAutoTitle(m.content, activeWs?.title || "Tutor Study Note");
+                            const created = await notesRepo.add({
+                              title,
+                              content: m.content,
+                              tags: ["tutor", activeWs?.subject.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "ai"].filter(Boolean),
+                            });
+                            strobiSay(`Saved "${created.title}" as a new note`, "tip", {
+                              action: { label: "Open Note", onClick: () => window.location.assign(`/notes?id=${encodeURIComponent(created.id)}`) },
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 rounded-full border border-line/60 bg-surface-2 px-2 py-0.5 text-[10px] font-bold text-muted hover:border-border-strong hover:text-fg transition"
+                        >
+                          <NotePencil size={11} /> Save to Notes
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void handleSendTutorPrompt(
+                              "Turn the previous explanation into a clean, detailed ```mermaid diagram (flowchart TD, sequenceDiagram, or stateDiagram-v2) with quoted node labels."
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-full border border-line/60 bg-surface-2 px-2 py-0.5 text-[10px] font-bold text-muted hover:border-border-strong hover:text-fg transition"
+                        >
+                          <Sparkle size={11} /> Diagram this
+                        </button>
+                      </div>
+                    )}
 
                     {m.interactiveCard?.kind === "probe" && (
                       <ProbeCardWidget
@@ -1169,10 +1233,18 @@ export function TutorWorkspace() {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void handleSendTutorPrompt("Teach me the next topic from my uploaded notes step by step.")}
+                    onClick={() => void handleSendTutorPrompt("Teach me the next topic from my uploaded notes step by step with a Mermaid diagram.")}
                     className="chip !min-h-7 text-[11px] font-bold bg-surface"
                   >
                     Teach next topic
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSendTutorPrompt("Explain this topic deeply with a valid Mermaid diagram, comparison table, and worked example.")}
+                    className="chip !min-h-7 text-[11px] font-bold bg-surface"
+                  >
+                    Explain + Diagram
                   </button>
                   {uploadedFiles.some((f) => f.isCode) && (
                     <>

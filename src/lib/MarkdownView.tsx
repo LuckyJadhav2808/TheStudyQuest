@@ -5,7 +5,16 @@ import { cn } from "@/lib/utils";
 import { mountMarkmap, normalizeDiagramLang, renderCachedDiagramSvg } from "./diagramCache";
 import { renderMarkdown } from "./markdown";
 
-export function MarkdownView({ source, className }: { source: string; className?: string }) {
+export function MarkdownView({
+  source,
+  className,
+  dark: darkOverride,
+}: {
+  source: string;
+  className?: string;
+  /** Optional explicit theme override (used by Export Studio & Print/PDF so diagrams match the chosen export theme). */
+  dark?: boolean;
+}) {
   const [html, setHtml] = useState("");
   const ref = useRef<HTMLDivElement>(null);
 
@@ -24,7 +33,7 @@ export function MarkdownView({ source, className }: { source: string; className?
     if (!root) return;
     let alive = true;
     const cleanups: Array<() => void> = [];
-    const dark = document.documentElement.dataset.theme === "obsidian";
+    const dark = darkOverride ?? document.documentElement.dataset.theme === "obsidian";
 
     root.querySelectorAll<HTMLElement>("pre").forEach((pre) => {
       const code = pre.querySelector("code");
@@ -85,7 +94,7 @@ export function MarkdownView({ source, className }: { source: string; className?
       alive = false;
       cleanups.forEach((fn) => fn());
     };
-  }, [html]);
+  }, [html, darkOverride]);
 
   return <div ref={ref} className={cn("prose-sq", className)} dangerouslySetInnerHTML={{ __html: html }} />;
 }

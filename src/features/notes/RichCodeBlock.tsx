@@ -1,15 +1,20 @@
 "use client";
 import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { Check, Code, Copy, Graph } from "@phosphor-icons/react";
+import { ArrowsOutSimple, Check, Code, Copy, Graph, Sparkle, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { mountMarkmap, normalizeDiagramLang, renderCachedDiagramSvg } from "@/lib/diagramCache";
+import { askAI } from "@/lib/aiClient";
+import { MERMAID_ARCHITECT_SYSTEM, sanitizeMermaidCode } from "@/lib/aiPrompting";
+import { mountMarkmap, normalizeDiagramLang, renderCachedDiagramSvg, type MermaidLook } from "@/lib/diagramCache";
 
-function RichCodeBlockView({ node }: NodeViewProps) {
+function RichCodeBlockView({ node, editor, getPos }: NodeViewProps) {
   const language = (node.attrs.language as string | undefined) ?? "";
   const diagKind = normalizeDiagramLang(language);
   const code = node.textContent;
   const [showCode, setShowCode] = useState(false);
+  const [look, setLook] = useState<MermaidLook>("classic");
+  const [expanded, setExpanded] = useState(false);
+  const [repairing, setRepairing] = useState(false);
   const [svg, setSvg] = useState<string>("");
   const [err, setErr] = useState<string>("");
   const [copied, setCopied] = useState(false);
@@ -41,7 +46,7 @@ function RichCodeBlockView({ node }: NodeViewProps) {
       };
     }
 
-    void renderCachedDiagramSvg(diagKind, code, isDark)
+    void renderCachedDiagramSvg(diagKind, code, isDark, look)
       .then((out) => {
         if (alive) {
           setErr("");
@@ -52,7 +57,7 @@ function RichCodeBlockView({ node }: NodeViewProps) {
     return () => {
       alive = false;
     };
-  }, [diagKind, code, isDark, showCode]);
+  }, [diagKind, code, isDark, showCode, look]);
 
   const handleCopy = () => {
     void navigator.clipboard?.writeText(code).then(() => {
@@ -61,18 +66,65 @@ function RichCodeBlockView({ node }: NodeViewProps) {
     });
   };
 
+  const handleRepairWithAi = async () => {
+    if (repairing || diagKind !== "mermaid") return;
+    setRepairing(true);
+    try {
+      const raw = await askAI(
+        `Fix the syntax error in this Mermaid diagram while keeping all concepts, labels, and relationships intact.\n\nError:\n${err}\n\nBroken Mermaid:\n\`\`\`mermaid\n${code}\n\`\`\``,
+        MERMAID_ARCHITECT_SYSTEM,
+        undefined,
+        undefined,
+        { contextMode: "open", includeRefs: false }
+      );
+      const fixed = sanitizeMermaidCode(raw);
+      if (!fixed) throw new Error("Empty repair");
+      const pos = typeof getPos === "function" ? getPos() : null;
+      if (typeof pos === "number" && editor && !editor.isDestroyed) {
+        const from = pos + 1;
+        const to = pos + node.nodeSize - 1;
+        editor.view.dispatch(editor.state.tr.insertText(fixed, from, to));
+        setErr("");
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? `Repair failed: ${e.message}` : "Could not repair diagram automatically.");
+    } finally {
+      setRepairing(false);
+    }
+  };
+
   if (diagKind) {
     return (
       <NodeViewWrapper className="my-3 overflow-hidden rounded-2xl border border-line/50 bg-surface">
         <div
           contentEditable={false}
-          className="flex items-center justify-between gap-2 border-b border-line/35 bg-surface-2 px-3 py-1.5 text-[11px] font-bold text-muted select-none"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-line/35 bg-surface-2 px-3 py-1.5 text-[11px] font-bold text-muted select-none"
         >
           <span className="inline-flex items-center gap-1.5 uppercase tracking-wider text-fg">
             <Graph size={13} className="text-[var(--domain-notes-text)]" />
             {diagKind}
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {diagKind === "mermaid" && !showCode && (
+              <button
+                type="button"
+                onClick={() => setLook((v) => (v === "classic" ? "handDrawn" : "classic"))}
+                title="Switch diagram style between crisp Classic and hand-drawn Sketch"
+                className="inline-flex items-center gap-1 rounded-full border border-line/60 bg-surface px-2.5 py-0.5 text-[11px] font-bold text-fg hover:border-border-strong transition"
+              >
+                {look === "classic" ? "Sketch" : "Classic"}
+              </button>
+            )}
+            {svg && !showCode && diagKind !== "markmap" && (
+              <button
+                type="button"
+                onClick={() => setExpanded(true)}
+                aria-label="Expand diagram"
+                className="inline-flex items-center gap-1 rounded-full border border-line/60 bg-surface px-2 py-0.5 text-[11px] font-bold text-fg hover:border-border-strong transition"
+              >
+                <ArrowsOutSimple size={11} />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowCode((v) => !v)}
@@ -99,11 +151,35 @@ function RichCodeBlockView({ node }: NodeViewProps) {
             className="overflow-x-auto p-3"
           >
             {err ? (
-              <p className="text-xs font-medium text-danger">{err}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-danger/30 bg-danger/5 p-2.5 text-xs">
+                <span className="font-medium text-danger truncate max-w-full">{err}</span>
+                {diagKind === "mermaid" && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={repairing}
+                      onClick={() => void handleRepairWithAi()}
+                      className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 text-[11px] font-bold text-on-primary transition hover:opacity-90"
+                    >
+                      <Sparkle size={11} weight="fill" /> {repairing ? "Fixing…" : "Fix with AI"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCode(true)}
+                      className="rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-bold text-fg"
+                    >
+                      Edit Code
+                    </button>
+                  </div>
+                )}
+              </div>
             ) : diagKind === "markmap" ? (
               <svg ref={mmRef} className="h-[260px] w-full" />
             ) : svg ? (
-              <div className="flex justify-center [&>svg]:max-w-full [&>svg]:h-auto" dangerouslySetInnerHTML={{ __html: svg }} />
+              <div
+                className="flex justify-center [&>svg]:max-w-full [&>svg]:h-auto"
+                dangerouslySetInnerHTML={{ __html: svg }}
+              />
             ) : (
               <p className="text-xs text-muted">Rendering {diagKind}…</p>
             )}
@@ -113,6 +189,32 @@ function RichCodeBlockView({ node }: NodeViewProps) {
         <pre className={showCode ? "!my-0 !rounded-none" : "sr-only"} aria-hidden={!showCode}>
           <NodeViewContent as="div" className="font-mono text-xs" />
         </pre>
+
+        {expanded && svg && (
+          <div
+            contentEditable={false}
+            role="dialog"
+            aria-label="Expanded diagram view"
+            onClick={() => setExpanded(false)}
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{ backgroundColor: isDark ? "#141414" : "#ffffff" }}
+              className="relative max-h-[90vh] max-w-[95vw] overflow-auto rounded-2xl border-[1.5px] border-border-strong p-6 shadow-2xl"
+            >
+              <button
+                type="button"
+                aria-label="Close expanded diagram"
+                onClick={() => setExpanded(false)}
+                className="absolute right-3 top-3 grid size-8 place-items-center rounded-full border border-line bg-surface text-fg hover:border-border-strong"
+              >
+                <X size={14} weight="bold" />
+              </button>
+              <div className="min-w-[320px] [&>svg]:max-w-none" dangerouslySetInnerHTML={{ __html: svg }} />
+            </div>
+          </div>
+        )}
       </NodeViewWrapper>
     );
   }

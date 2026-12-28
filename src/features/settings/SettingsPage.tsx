@@ -60,6 +60,7 @@ export function SettingsPage() {
     const cfg = loadLlmRouterConfig();
     return cfg.strong.provider === "ollama" && cfg.strong.model ? cfg.strong.model : "qwen2.5:1.5b";
   });
+  const [ollamaNumCtx, setOllamaNumCtx] = useState<number>(() => loadLlmRouterConfig().ollamaNumCtx ?? 8192);
   const [ollamaStatus, setOllamaStatus] = useState<{ checked: boolean; ok: boolean; models: string[]; error?: string }>({
     checked: false,
     ok: false,
@@ -582,7 +583,7 @@ export function SettingsPage() {
                   </div>
 
                   <div className="tile flex flex-col gap-3 p-4">
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid gap-3 sm:grid-cols-3">
                       <label className="space-y-1 text-xs font-bold">
                         <span>Ollama URL</span>
                         <input
@@ -601,6 +602,20 @@ export function SettingsPage() {
                           className="input font-mono text-xs"
                         />
                       </label>
+                      <label className="space-y-1 text-xs font-bold">
+                        <span>Context Window</span>
+                        <select
+                          value={ollamaNumCtx}
+                          onChange={(e) => setOllamaNumCtx(Number(e.target.value))}
+                          className="input font-mono text-xs"
+                          aria-label="Ollama context window"
+                        >
+                          <option value={4096}>4K (Low RAM)</option>
+                          <option value={8192}>8K (Balanced)</option>
+                          <option value={16384}>16K (Long notes)</option>
+                          <option value={32768}>32K (High VRAM)</option>
+                        </select>
+                      </label>
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                       <span className="text-[11px] text-muted">
@@ -617,6 +632,7 @@ export function SettingsPage() {
                             saveLlmRouterConfig({
                               ...cfg,
                               ollamaUrl: ollamaUrl.trim() || "http://localhost:11434",
+                              ollamaNumCtx,
                               strong: { provider: "ollama", model: ollamaModel.trim() || "qwen2.5:1.5b" },
                               fast: { provider: "ollama", model: ollamaModel.trim() || "qwen2.5:1.5b" },
                             });

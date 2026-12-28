@@ -176,7 +176,7 @@ const SlashMenuList = forwardRef<SlashListHandle, SuggestionProps<SlashItem>>(fu
   );
 });
 
-export function createSlashCommandExtension(openMermaid: () => void) {
+export function createSlashCommandExtension(openMermaid: () => void, openAiPrompt?: () => void) {
   return Extension.create({
     name: "slashCommand",
     addOptions() {
@@ -197,7 +197,7 @@ export function createSlashCommandExtension(openMermaid: () => void) {
             ).slice(0, 10);
           },
           command: ({ editor, range, props }: { editor: Parameters<SlashItem["command"]>[0]["editor"]; range: Parameters<SlashItem["command"]>[0]["range"]; props: SlashItem }) => {
-            props.command({ editor, range, openMermaid });
+            props.command({ editor, range, openMermaid, openAiPrompt });
           },
           render: () => {
             let renderer: ReactRenderer<SlashListHandle> | null = null;

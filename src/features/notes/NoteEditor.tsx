@@ -27,9 +27,9 @@ import sql from "highlight.js/lib/languages/sql";
 import cpp from "highlight.js/lib/languages/cpp";
 import java from "highlight.js/lib/languages/java";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useDebouncedCallback } from "use-debounce";
+import { useDebounce, useDebouncedCallback } from "use-debounce";
 import { format } from "date-fns";
-import { ArrowsInSimple, ArrowsOutSimple, ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, ClockCounterClockwise, Code, FileText, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, LockSimple, LockSimpleOpen, MagicWand, Microphone, MicrophoneSlash, PencilSimple, Quotes, ScribbleLoop, Table as TableIcon, TextB, TextItalic, TextHTwo, TextUnderline, Graph, Sparkle, Plus, Clock, Tag, Trash, TreeStructure, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
+import { ArrowsInSimple, ArrowsOutSimple, ArrowLeft, ArrowsClockwise, CaretRight, ChartLineUp, ClockCounterClockwise, Code, DotsThree, FileText, Function as FunctionIcon, Highlighter, Image as ImageIcon, Link as LinkIcon, ListBullets, ListChecks, Microphone, MicrophoneSlash, PencilSimple, Quotes, ScribbleLoop, Table as TableIcon, TextB, TextItalic, TextHTwo, TextUnderline, Graph, Sparkle, Plus, Clock, Tag, Trash, TreeStructure, UploadSimple, ArrowUUpLeft, ArrowUUpRight, X } from "@phosphor-icons/react";
 
 const lowlight = createLowlight({ javascript, typescript, python, bash, json, css, xml, sql, cpp, java });
 import { Segmented } from "@/components/ui/misc";
@@ -37,8 +37,7 @@ import { Modal } from "@/components/ui/modal";
 import { emit } from "@/core/events";
 import { flashcardsRepo, notesRepo } from "@/core/repos";
 import type { Note, NoteSnapshot } from "@/core/types";
-import { askAI } from "@/lib/aiClient";
-import { summarizeWithLocalAi } from "@/lib/localAi";
+import { askAI, getLastAiEngine, type AiContextMode } from "@/lib/aiClient";
 import { uploadNoteMedia } from "@/lib/cloudSync";
 import { MarkdownView } from "@/lib/MarkdownView";
 import { extractTopics, generateLocalStudyQuestion, suggestTags } from "@/lib/localNlp";
@@ -47,7 +46,8 @@ import { useDictation } from "@/lib/useDictation";
 import { strobiSay, strobiToast } from "@/features/strobi/toast";
 import { StrobiFace, type StrobiPose } from "@/features/strobi/StrobiFace";
 import { MATH_PALETTE } from "./autocompleteDataset";
-import { AI_ACTIONS, exportNote, htmlToStudyMarkdown, isUntitledTitle, runAiAction, type AiAction, type ExportTheme } from "./noteActions";
+import { AI_ACTIONS, exportNote, extractAutoTitle, generateNoteFromPrompt, htmlToStudyMarkdown, isUntitledTitle, runAiAction, type AiAction, type ExportOptions } from "./noteActions";
+import { mergeNoteContent, stabilizeStreamingMarkdown, type NotePlacement } from "@/lib/aiPrompting";
 const NoteExportModal = dynamic(() => import("./NoteExportModal").then((m) => m.NoteExportModal), { ssr: false });
 const MermaidModal = dynamic(() => import("./MermaidModal").then((m) => m.MermaidModal), { ssr: false });
 const MarkmapModal = dynamic(() => import("./MarkmapModal").then((m) => m.MarkmapModal), { ssr: false });
@@ -70,10 +70,26 @@ import { extractPendingTopics } from "@/lib/syllabusNotes";
 type Mode = "rich" | "source" | "preview";
 
 /** Inserts Markdown into TipTap while converting GitHub-style `> [!KIND]` callouts into Callout nodes. */
-function insertMarkdownWithCallouts(ed: NonNullable<ReturnType<typeof useEditor>>, text: string, atEnd = false): void {
+function insertMarkdownWithCallouts(
+  ed: NonNullable<ReturnType<typeof useEditor>>,
+  text: string,
+  atEnd = false,
+  atPos?: number
+): void {
+  const startPos =
+    atPos !== undefined
+      ? Math.max(0, Math.min(ed.state.doc.content.size, atPos))
+      : atEnd
+        ? ed.state.doc.content.size
+        : ed.state.selection.to;
+
+  let firstChunk = true;
   const insert = (chunk: string, isHtml = false) => {
     const chain = ed.chain().focus();
-    if (atEnd) chain.setTextSelection(ed.state.doc.content.size);
+    if (firstChunk) {
+      chain.setTextSelection(startPos);
+      firstChunk = false;
+    }
     if (isHtml) chain.insertContent(chunk).run();
     else chain.insertContent(chunk, { contentType: "markdown" }).run();
   };
@@ -111,6 +127,8 @@ export function NoteEditor({
   onPrint,
   dock,
   setDock,
+  autoOpenAi,
+  onAiAutoOpened,
 }: {
   note: Note;
   folderName?: string;
@@ -118,9 +136,11 @@ export function NoteEditor({
   onOpenNote?: (id: string) => void;
   focusMode?: boolean;
   onToggleFocus?: () => void;
-  onPrint: (theme: string) => void;
+  onPrint: (opts: ExportOptions) => void;
   dock?: string;
   setDock?: (v: string) => void;
+  autoOpenAi?: boolean;
+  onAiAutoOpened?: () => void;
 }) {
   const [mode, setMode] = useState<Mode>("rich");
   const locked = Boolean(note.locked);
@@ -129,6 +149,28 @@ export function NoteEditor({
   const [busy, setBusy] = useState(false);
   const [aiPct, setAiPct] = useState<number | null>(null);
   const [aiStatus, setAiStatus] = useState<string>("");
+  const [aiPromptOpen, setAiPromptOpen] = useState(false);
+  const [aiPromptText, setAiPromptText] = useState("");
+  const [aiPromptMode, setAiPromptMode] = useState<NotePlacement>("append");
+  const [aiContextMode, setAiContextMode] = useState<AiContextMode>("open");
+  const [aiIncludeNote, setAiIncludeNote] = useState(false);
+  const [aiStreamPreview, setAiStreamPreview] = useState<string | null>(null);
+  const [aiRefineText, setAiRefineText] = useState("");
+  const [lastNoteAiEngine, setLastNoteAiEngine] = useState("");
+  const [debouncedStreamPreview] = useDebounce(aiStreamPreview ?? "", 110);
+  const savedRichCursorRef = useRef<number | null>(null);
+  const savedSourceCursorRef = useRef<number | null>(null);
+
+  const openAiPromptWithCursor = (defaultMode?: NotePlacement) => {
+    if (mode === "rich" && editor && !editor.isDestroyed) {
+      savedRichCursorRef.current = editor.state.selection.to;
+    } else if (mode === "source" && src.current) {
+      savedSourceCursorRef.current = src.current.selectionEnd;
+    }
+    if (defaultMode) setAiPromptMode(defaultMode);
+    else setAiPromptMode(content.trim() ? "append" : "replace");
+    setAiPromptOpen(true);
+  };
   const [mermaid, setMermaid] = useState(false);
   const [markmapOpen, setMarkmapOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -146,7 +188,27 @@ export function NoteEditor({
   const [plotOpen, setPlotOpen] = useState(false);
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [saveState, setSaveState] = useState<"saved" | "saving">("saved");
+  const [pageWidth, setPageWidth] = useState<"normal" | "wide">(() => {
+    try {
+      return localStorage.getItem("sq-note-width") === "wide" ? "wide" : "normal";
+    } catch {
+      return "normal";
+    }
+  });
+  const [noteFont, setNoteFont] = useState<"sans" | "serif" | "mono">(() => {
+    try {
+      const v = localStorage.getItem("sq-note-font");
+      return v === "serif" || v === "mono" ? v : "sans";
+    } catch {
+      return "sans";
+    }
+  });
   const [mascotOpen, setMascotOpen] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [tableHover, setTableHover] = useState<{ r: number; c: number }>({ r: 3, c: 3 });
   const [exportOpen, setExportOpen] = useState(false);
   const [showMath, setShowMath] = useState(false);
@@ -177,7 +239,7 @@ export function NoteEditor({
     mode: "replace" | "append";
   } | null>(null);
   const [rewriting, setRewriting] = useState(false);
-  const [showQuizCard, setShowQuizCard] = useState(true);
+  const [showQuizCard, setShowQuizCard] = useState(false);
   const [quizBusy, setQuizBusy] = useState(false);
   const [studyQuestion, setStudyQuestion] = useState(() =>
     generateLocalStudyQuestion(note.title, note.content)
@@ -232,7 +294,7 @@ export function NoteEditor({
 
   const debouncedPersist = useDebouncedCallback(
     (md: string) => {
-      void notesRepo.update(note.id, { content: md });
+      void notesRepo.update(note.id, { content: md }).then(() => setSaveState("saved"));
     },
     500,
     { maxWait: 2500 }
@@ -267,6 +329,7 @@ export function NoteEditor({
   const rewardedRef = useRef(false);
   const save = (md: string) => {
     latest.current = md;
+    setSaveState("saving");
     if (!rewardedRef.current && md.trim().length >= 20) {
       rewardedRef.current = true;
       try {
@@ -289,7 +352,17 @@ export function NoteEditor({
     void notesRepo.update(note.id, { content: latest.current });
   }, [note.id, debouncedPersist, debouncedSnapshot]);
 
-  const slashExt = useMemo(() => createSlashCommandExtension(() => setMermaid(true)), []);
+  const slashExt = useMemo(
+    () =>
+      createSlashCommandExtension(
+        () => setMermaid(true),
+        () => {
+          setAiPromptMode("cursor");
+          setAiPromptOpen(true);
+        }
+      ),
+    [setMermaid, setAiPromptMode, setAiPromptOpen]
+  );
   const wikiExt = useMemo(() => createWikiLinkExtension(note.id), [note.id]);
   const ghostExt = useMemo(() => createGhostTextExtension(), []);
   const autocorrectExt = useMemo(
@@ -448,7 +521,7 @@ export function NoteEditor({
         const midX = (start.left + end.right) / 2 - rect.left;
         const top = Math.max(8, start.top - rect.top + canvasRef.current.scrollTop - 44);
         const left = Math.max(120, Math.min(rect.width - 120, midX));
-        setBubble({ top, left, text: selected.slice(0, 500) });
+        setBubble({ top, left, text: selected.slice(0, 8000) });
       } catch {
         setBubble(null);
       }
@@ -458,6 +531,43 @@ export function NoteEditor({
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
+
+  useEffect(() => {
+    if (!aiPromptOpen) return;
+    if (mode === "rich" && editor && !editor.isDestroyed) {
+      savedRichCursorRef.current = editor.state.selection.to;
+    } else if (mode === "source" && src.current) {
+      savedSourceCursorRef.current = src.current.selectionEnd;
+    }
+  }, [aiPromptOpen, editor, mode]);
+
+  useEffect(() => {
+    if (!autoOpenAi) return;
+    const t = setTimeout(() => {
+      setAiPromptOpen(true);
+      onAiAutoOpened?.();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [autoOpenAi, onAiAutoOpened]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "j" && !locked) {
+        e.preventDefault();
+        setAiPromptOpen((v) => !v);
+      } else if (key === "e") {
+        e.preventDefault();
+        void notesRepo.update(note.id, { locked: !locked });
+      } else if (key === "\\" && onToggleFocus) {
+        e.preventDefault();
+        onToggleFocus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [locked, note.id, onToggleFocus]);
 
   const setBoth = (md: string) => {
     setContent(md);
@@ -495,6 +605,142 @@ export function NoteEditor({
     if (titleInputRef.current) titleInputRef.current.value = clean;
     void notesRepo.update(note.id, { title: clean });
   };
+
+  async function runFreeformAiPrompt(overridePrompt?: string) {
+    const prompt = (overridePrompt ?? aiPromptText).trim();
+    if (!prompt || busy) return;
+    const ctrl = new AbortController();
+    aiAbortRef.current = ctrl;
+    setBusy(true);
+    setAiPct(12);
+    setAiStatus("Generating with AI…");
+    setAiStreamPreview("");
+    const before = mode === "rich" && editor ? editor.getMarkdown() : content;
+    try {
+      void saveNoteSnapshot(note.id, note.title, before);
+      const res = await generateNoteFromPrompt({
+        prompt,
+        currentNote: before,
+        noteTitle: note.title,
+        contextMode: aiContextMode,
+        includeCurrentNote: aiIncludeNote && Boolean(before.trim()),
+        signal: ctrl.signal,
+        onChunk: (full) => {
+          setAiStreamPreview(full);
+          setAiPct((prev) => (prev !== null && prev < 92 ? Math.min(92, prev + 2) : prev));
+        },
+        onProgress: (pct, status) => {
+          setAiPct(pct);
+          if (status) setAiStatus(status);
+        },
+      });
+      if (res.suggestedTitle) applyAutoTitle(res.suggestedTitle);
+      if (res.markdown.trim()) {
+        setAiStreamPreview(res.markdown);
+        setLastNoteAiEngine(getLastAiEngine());
+        setAiPct(100);
+        setAiStatus("Ready to insert");
+      } else {
+        strobiSay("AI returned an empty response.", "tip");
+        setAiStreamPreview(null);
+      }
+    } catch (e) {
+      if (e instanceof DOMException && e.name === "AbortError") {
+        strobiSay("Generation stopped — kept partial output.", "tip");
+      } else {
+        strobiSay(e instanceof Error ? e.message : "AI prompt failed", "error");
+        setAiStreamPreview(null);
+      }
+    } finally {
+      aiAbortRef.current = null;
+      setBusy(false);
+    }
+  }
+
+  async function runRefinePreview() {
+    const instruction = aiRefineText.trim();
+    const draft = (aiStreamPreview ?? "").trim();
+    if (!instruction || !draft || busy) return;
+    setAiRefineText("");
+    const refinePrompt = [
+      `Revise the Markdown draft below according to the user's instruction while preserving all accurate content not asked to change.`,
+      `Instruction: ${instruction}`,
+      `Current draft:\n"""\n${draft}\n"""`,
+    ].join("\n\n");
+    await runFreeformAiPrompt(refinePrompt);
+  }
+
+  async function applyAiStream(targetMode: NotePlacement) {
+    const md = (aiStreamPreview ?? "").trim();
+    if (!md) return;
+
+    if (targetMode === "new_note") {
+      const title = extractAutoTitle(md, aiPromptText.trim().slice(0, 60) || "AI Study Note");
+      const created = await notesRepo.add({
+        title,
+        content: md,
+        tags: ["ai"],
+        folderId: note.folderId ?? null,
+      });
+      emit("note.created", { title: created.title });
+      setAiStreamPreview(null);
+      setAiPromptText("");
+      setAiPromptOpen(false);
+      setAiPct(null);
+      setAiStatus("");
+      strobiSay(`Created "${created.title}" — your current note is untouched.`, "tip", {
+        action: onOpenNote ? { label: "Open", onClick: () => onOpenNote(created.id) } : undefined,
+      });
+      return;
+    }
+
+    const before = mode === "rich" && editor ? editor.getMarkdown() : content;
+    if (
+      targetMode === "replace" &&
+      before.trim().length > 100 &&
+      typeof window !== "undefined" &&
+      !window.confirm("Replace your entire current note with this AI output? (An Undo snapshot is saved automatically.)")
+    ) {
+      return;
+    }
+
+    void saveNoteSnapshot(note.id, note.title, before);
+
+    if (targetMode === "replace" || !before.trim()) {
+      setBoth(md);
+    } else if (targetMode === "cursor") {
+      if (mode === "rich" && editor) {
+        const pos = savedRichCursorRef.current ?? editor.state.selection.to;
+        insertMarkdownWithCallouts(editor, `\n\n${md}\n`, false, pos);
+      } else {
+        const pos = savedSourceCursorRef.current ?? src.current?.selectionEnd ?? before.length;
+        setBoth(mergeNoteContent(before, md, "cursor", pos));
+      }
+    } else if (mode === "rich" && editor) {
+      insertMarkdownWithCallouts(editor, `\n\n${md}\n`, true);
+      requestAnimationFrame(() => {
+        canvasRef.current?.scrollTo({ top: canvasRef.current.scrollHeight, behavior: "smooth" });
+      });
+    } else {
+      setBoth(mergeNoteContent(before, md, "append"));
+    }
+
+    const labelMap: Record<NotePlacement, string> = {
+      append: "AI section appended",
+      cursor: "AI inserted at cursor",
+      new_note: "New AI note created",
+      replace: "AI note written",
+    };
+    setPendingAiReview({ before, label: labelMap[targetMode] });
+    setAiStreamPreview(null);
+    setAiPromptText("");
+    setAiPromptOpen(false);
+    setAiPct(null);
+    setAiStatus("");
+    strobiSay(labelMap[targetMode], "tip", {
+      action: { label: "Undo", onClick: () => setBoth(before) },
+    });
+  }
 
   async function ai(action: AiAction) {
     if (!action) return;
@@ -574,14 +820,14 @@ export function NoteEditor({
     setBusy(false);
   }
 
-  const handleExport = async (kind: "html" | "print" | "docx" | "pptx" | "md" | "txt", theme: ExportTheme) => {
+  const handleExport = async (kind: "html" | "print" | "docx" | "pptx" | "md" | "txt", opts: ExportOptions) => {
     if (kind === "print") {
       clearTimeout(timer.current);
       await notesRepo.update(note.id, { content });
       setExportOpen(false);
-      onPrint(theme);
+      onPrint(opts);
     } else {
-      await exportNote({ ...note, content }, kind, theme);
+      await exportNote({ ...note, content }, kind, opts);
       setExportOpen(false);
     }
   };
@@ -666,19 +912,11 @@ export function NoteEditor({
     try {
       const res = await askAI(
         `Rewrite this excerpt to be clearer, sharper, and easier to study. Return ONLY the rewritten text:\n\n"${bubble.text}"`,
-        "You are a concise editor."
+        "You are a clear, thorough editor."
       );
       proposed = res.trim();
     } catch {
-      try {
-        proposed = (
-          bubble.text.trim().length >= 60
-            ? await summarizeWithLocalAi(bubble.text)
-            : bubble.text.replace(/\s+/g, " ").trim().replace(/^[a-z]/, (ch) => ch.toUpperCase())
-        ).trim();
-      } catch {
-        strobiSay("Could not rewrite selection locally.", "error");
-      }
+      proposed = bubble.text.replace(/\s+/g, " ").trim().replace(/^[a-z]/, (ch) => ch.toUpperCase());
     }
     if (proposed) {
       setSelectionDiff({
@@ -766,7 +1004,10 @@ export function NoteEditor({
         return;
       }
       if (kind === "summarize") {
-        const out = selected.length >= 60 ? await summarizeWithLocalAi(selected) : await askAI(`Summarize concisely:\n\n${selected}`);
+        const out = await askAI(
+          `Summarize this excerpt clearly into structured Markdown bullet points with **bold** key terms:\n\n${selected}`,
+          "You are a clear study assistant."
+        );
         if (out.trim()) {
           editor.chain().focus().insertContentAt(to, `\n\n> **Summary:** ${out.trim()}\n`, { contentType: "markdown" }).run();
           setBubble(null);
@@ -862,74 +1103,63 @@ export function NoteEditor({
             if (!locked) void notesRepo.update(note.id, { title: e.target.value });
           }}
         />
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-          {!locked && (
-            <button
-              type="button"
-              onClick={() => {
-                void listNoteSnapshots(note.id).then((rows) => {
-                  setSnapshots(rows);
-                  setHistoryOpen(true);
-                });
-              }}
-              aria-label="Revision history"
-              title="Revision history"
-              className="chip !min-h-8 !px-2.5 text-xs font-bold bg-surface text-muted hover:text-fg transition"
-            >
-              <ClockCounterClockwise size={14} />
-              <span className="hidden md:inline">History</span>
-            </button>
-          )}
-          {!locked && (
-            <label
-              aria-label="Import PDF, Word, HTML, or Markdown into note"
-              title="Import .pdf, .docx, .html, or .md into this note"
-              className="chip !min-h-8 cursor-pointer !px-2.5 text-xs font-bold bg-surface text-muted hover:text-fg inline-flex items-center gap-1 transition"
-            >
-              <UploadSimple size={14} weight="bold" />
-              <span className="hidden md:inline">Import</span>
-              <input
-                type="file"
-                hidden
-                accept=".pdf,.docx,.html,.htm,.md,.markdown,.txt"
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  const isPdf = /\.pdf$/i.test(file.name);
-                  if (file.size > (isPdf ? 15 : 5) * 1024 * 1024) {
-                    strobiSay(`File is too large (${isPdf ? "15" : "5"} MB max).`, "error");
-                    return;
-                  }
-                  if (isPdf) {
-                    setPendingPdf(file);
-                    return;
-                  }
-                  const isDocx = /\.docx$/i.test(file.name);
-                  let imported = "";
-                  if (isDocx) {
-                    const { docxToHtml } = await import("@/features/reader/docUtils");
-                    const parsed = await docxToHtml(await file.arrayBuffer());
-                    imported = htmlToStudyMarkdown(parsed.html, note.title).markdown || parsed.text;
-                  } else {
-                    const raw = await file.text();
-                    const isHtml = /\.(html?|xhtml)$/i.test(file.name);
-                    imported = isHtml ? htmlToStudyMarkdown(raw, note.title).markdown : raw;
-                  }
-                  if (!imported.trim()) {
-                    strobiSay("That file has no readable text content.", "warning");
-                    return;
-                  }
-                  if (mode === "rich" && editor) {
-                    editor.chain().focus().insertContent(imported, { contentType: "markdown" }).run();
-                  } else {
-                    insertSource(`\n${imported}\n`);
-                  }
-                  strobiSay(`Imported ${file.name}`, "tip");
-                }}
-              />
-            </label>
-          )}
+        <div className="relative flex flex-wrap items-center gap-1.5 shrink-0">
+          <input
+            ref={importInputRef}
+            type="file"
+            hidden
+            accept=".pdf,.docx,.html,.htm,.md,.markdown,.txt"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              const isPdf = /\.pdf$/i.test(file.name);
+              if (file.size > (isPdf ? 15 : 5) * 1024 * 1024) {
+                strobiSay(`File is too large (${isPdf ? "15" : "5"} MB max).`, "error");
+                return;
+              }
+              if (isPdf) {
+                setPendingPdf(file);
+                return;
+              }
+              const isDocx = /\.docx$/i.test(file.name);
+              let imported = "";
+              if (isDocx) {
+                const { docxToHtml } = await import("@/features/reader/docUtils");
+                const parsed = await docxToHtml(await file.arrayBuffer());
+                imported = htmlToStudyMarkdown(parsed.html, note.title).markdown || parsed.text;
+              } else {
+                const raw = await file.text();
+                const isHtml = /\.(html?|xhtml)$/i.test(file.name);
+                imported = isHtml ? htmlToStudyMarkdown(raw, note.title).markdown : raw;
+              }
+              if (!imported.trim()) {
+                strobiSay("That file has no readable text content.", "warning");
+                return;
+              }
+              if (mode === "rich" && editor) {
+                editor.chain().focus().insertContent(imported, { contentType: "markdown" }).run();
+              } else {
+                insertSource(`\n${imported}\n`);
+              }
+              strobiSay(`Imported ${file.name}`, "tip");
+            }}
+          />
+          <Segmented<"edit" | "read">
+            value={locked ? "read" : "edit"}
+            onChange={(next) => {
+              if (next === "read") {
+                void notesRepo.update(note.id, { locked: true });
+              } else {
+                void notesRepo.update(note.id, { locked: false });
+                if (mode === "preview") changeMode("rich");
+              }
+            }}
+            options={[
+              { value: "edit", label: "Edit" },
+              { value: "read", label: "Read" },
+            ]}
+          />
           <button
             type="button"
             onClick={() => setExportOpen(true)}
@@ -937,45 +1167,166 @@ export function NoteEditor({
           >
             Export
           </button>
-          {onToggleFocus && (
+          <div className="relative">
             <button
               type="button"
-              onClick={onToggleFocus}
-              aria-label={focusMode ? "Exit focus mode" : "Enter focus mode"}
-              title={focusMode ? "Exit focus mode" : "Focus mode"}
-              className={`chip !min-h-8 !px-2.5 text-xs font-bold transition ${
-                focusMode ? "bg-ink text-paper" : "bg-surface text-muted hover:text-fg"
+              aria-label="More note options"
+              aria-expanded={moreMenuOpen}
+              onClick={() => setMoreMenuOpen((v) => !v)}
+              className={`grid size-8 place-items-center rounded-full border border-line transition ${
+                moreMenuOpen ? "bg-ink text-paper border-border-strong" : "bg-surface text-muted hover:text-fg"
               }`}
             >
-              {focusMode ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
-              <span className="hidden sm:inline">{focusMode ? "Exit Focus" : "Focus"}</span>
+              <DotsThree size={18} weight="bold" />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void notesRepo.update(note.id, { locked: !locked })}
-            aria-label={locked ? "Unlock note for editing" : "Lock note (read-only)"}
-            title={locked ? "Unlock note for editing" : "Lock note (read-only)"}
-            className={`chip !min-h-8 !px-2.5 text-xs font-bold transition ${
-              locked
-                ? "bg-[var(--warning-tint)] text-[var(--warning-text)] border-[var(--warning)]"
-                : "bg-surface text-muted hover:text-fg"
-            }`}
-          >
-            {locked ? <LockSimple size={14} weight="fill" /> : <LockSimpleOpen size={14} />}
-            {locked && <span>Read-only</span>}
-          </button>
-          {!locked && (
-            <Segmented<Mode>
-              value={mode}
-              onChange={changeMode}
-              options={[
-                { value: "rich", label: "Rich" },
-                { value: "source", label: "Source" },
-                { value: "preview", label: "Preview" },
-              ]}
-            />
-          )}
+            {moreMenuOpen && (
+              <div
+                role="menu"
+                className="absolute right-0 top-10 z-50 w-52 rounded-2xl border-[1.5px] border-border-strong bg-surface p-1.5 shadow-xl space-y-0.5"
+              >
+                {!locked && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      changeMode(mode === "source" ? "rich" : "source");
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition"
+                  >
+                    <span className="inline-flex items-center gap-2"><Code size={14} /> Markdown Source</span>
+                    <span className="text-[10px] text-muted">{mode === "source" ? "On" : "Off"}</span>
+                  </button>
+                )}
+                {!locked && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      void listNoteSnapshots(note.id).then((rows) => {
+                        setSnapshots(rows);
+                        setHistoryOpen(true);
+                      });
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition"
+                  >
+                    <ClockCounterClockwise size={14} /> Revision History
+                  </button>
+                )}
+                {!locked && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      importInputRef.current?.click();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition"
+                  >
+                    <UploadSimple size={14} /> Import File / PDF
+                  </button>
+                )}
+                {onToggleFocus && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      onToggleFocus();
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      {focusMode ? <ArrowsInSimple size={14} /> : <ArrowsOutSimple size={14} />}
+                      {focusMode ? "Exit Focus" : "Focus Mode"}
+                    </span>
+                    <span className="text-[10px] text-muted">⌘\</span>
+                  </button>
+                )}
+                {!locked && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setGhostAi((v) => !v);
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition"
+                  >
+                    <span className="inline-flex items-center gap-2"><Sparkle size={14} /> Ghost Autocomplete</span>
+                    <span className="text-[10px] text-muted">{ghostAi ? "On" : "Off"}</span>
+                  </button>
+                )}
+                {!locked && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const next = pageWidth === "normal" ? "wide" : "normal";
+                      setPageWidth(next);
+                      try { localStorage.setItem("sq-note-width", next); } catch { /* ignore */ }
+                      setMoreMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition"
+                  >
+                    <span>Page Width</span>
+                    <span className="text-[10px] text-muted uppercase">{pageWidth}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const order: Array<"sans" | "serif" | "mono"> = ["sans", "serif", "mono"];
+                    const next = order[(order.indexOf(noteFont) + 1) % order.length];
+                    setNoteFont(next);
+                    try { localStorage.setItem("sq-note-font", next); } catch { /* ignore */ }
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition"
+                >
+                  <span>Font Style</span>
+                  <span className="text-[10px] text-muted uppercase">{noteFont}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOutlineOpen((v) => !v);
+                    setMoreMenuOpen(false);
+                  }}
+                  className="hidden xl:flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition"
+                >
+                  <span>Side Outline</span>
+                  <span className="text-[10px] text-muted">{outlineOpen ? "On" : "Off"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShowQuizCard((v) => !v);
+                    setMoreMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition"
+                >
+                  <span className="inline-flex items-center gap-2"><ArrowsClockwise size={14} /> Quiz Card</span>
+                  <span className="text-[10px] text-muted">{showQuizCard ? "On" : "Off"}</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setShortcutsOpen(true);
+                    setMoreMenuOpen(false);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-bold text-fg hover:bg-surface-2 transition border-t border-line/40 mt-1 pt-2"
+                >
+                  <span>Keyboard Shortcuts</span>
+                  <span className="text-[10px] text-muted">?</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1091,7 +1442,11 @@ export function NoteEditor({
               setTablePickerOpen(false);
             }
           }}
-          className="relative scroll-thin flex-1 overflow-y-auto px-4 sm:px-10 py-4 sm:py-6 [&_.tiptap]:mx-auto [&_.tiptap]:max-w-[760px] [&_.prose-sq]:mx-auto [&_.prose-sq]:max-w-[760px]"
+          className={`relative scroll-thin flex-1 overflow-y-auto px-4 sm:px-10 pt-4 sm:pt-6 pb-[35vh] ${
+            pageWidth === "wide"
+              ? "[&_.tiptap]:mx-auto [&_.tiptap]:max-w-[1040px] [&_.prose-sq]:mx-auto [&_.prose-sq]:max-w-[1040px]"
+              : "[&_.tiptap]:mx-auto [&_.tiptap]:max-w-[780px] [&_.prose-sq]:mx-auto [&_.prose-sq]:max-w-[780px]"
+          } ${noteFont === "serif" ? "font-serif" : noteFont === "mono" ? "font-mono" : ""}`}
         >
         {mode === "rich" && editor && bubble && (
           <div
@@ -1172,6 +1527,19 @@ export function NoteEditor({
               className="rounded-full px-2 py-1 text-[11px] font-bold hover:bg-surface/15 disabled:opacity-50"
             >
               Diagram
+            </button>
+            <button
+              type="button"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setAiPromptText(`About this excerpt:\n"${bubble.text.slice(0, 600)}"\n\n`);
+                setAiPromptMode("cursor");
+                setAiPromptOpen(true);
+                setBubble(null);
+              }}
+              className="inline-flex items-center gap-1 rounded-full bg-primary px-2 py-1 text-[11px] font-bold text-on-primary hover:opacity-90"
+            >
+              <Sparkle size={11} weight="fill" /> Ask…
             </button>
           </div>
         )}
@@ -1310,9 +1678,42 @@ export function NoteEditor({
           </div>
         )}
 
-        <div className="mx-auto flex min-h-full max-w-[72ch] flex-col justify-between gap-6">
+        <div className={`mx-auto flex min-h-full ${pageWidth === "wide" ? "max-w-[1040px]" : "max-w-[74ch]"} flex-col justify-between gap-6`}>
           <div className="flex-1">
             {effectiveMode === "rich" && <EditorContent editor={editor} className="min-h-[180px]" />}
+            {!locked && !content.trim() && effectiveMode === "rich" && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line/35 pt-4 text-xs">
+                <span className="text-[11px] font-bold text-muted mr-1">Start with:</span>
+                <button
+                  type="button"
+                  onClick={() => openAiPromptWithCursor("replace")}
+                  className="chip !min-h-7 !px-3 text-[11px] font-bold bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]"
+                >
+                  <Sparkle size={12} weight="fill" /> Ask AI to write
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTemplatesOpen(true)}
+                  className="chip !min-h-7 !px-3 text-[11px] font-bold bg-surface"
+                >
+                  <FileText size={12} /> Template
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMermaid(true)}
+                  className="chip !min-h-7 !px-3 text-[11px] font-bold bg-surface"
+                >
+                  <Graph size={12} /> Diagram
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="chip !min-h-7 !px-3 text-[11px] font-bold bg-surface"
+                >
+                  <UploadSimple size={12} /> Import PDF
+                </button>
+              </div>
+            )}
             {effectiveMode === "source" && (
               <textarea
                 ref={src}
@@ -1384,7 +1785,7 @@ export function NoteEditor({
                     ? "idle"
                     : "happy";
           return (
-            <div className="pointer-events-none sticky bottom-3 left-0 z-10 mt-2 flex items-end justify-start">
+            <div className="pointer-events-none hidden sm:flex sticky bottom-3 z-10 mt-2 items-end justify-end">
               <div className="pointer-events-auto relative inline-flex items-end gap-2">
                 <button
                   type="button"
@@ -1841,34 +2242,258 @@ export function NoteEditor({
           <div className="flex items-center gap-2 ml-auto text-[11px] text-muted">
             <span className="num">
               {words} words · ~{Math.max(1, Math.ceil(words / 200))} min
-              <span className="hidden md:inline"> · autosaved</span>
+              <span className="hidden md:inline">
+                {" "}·{" "}
+                <span className={saveState === "saving" ? "text-[var(--warning-text)] font-bold" : "text-muted"}>
+                  {saveState === "saving" ? "Saving…" : "Saved"}
+                </span>
+              </span>
             </span>
             {!locked && (
-              <div className="relative inline-flex items-center">
-                <select
-                  aria-label="AI actions"
-                  disabled={busy}
-                  className="appearance-none rounded-full border border-line bg-surface py-1 pl-2.5 pr-6 text-[11px] font-bold text-fg hover:border-ink cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-focus"
-                  value=""
-                  onChange={(e) => void ai(e.target.value as AiAction)}
-                >
-                  <option value="">
-                    {busy
-                      ? aiPct !== null && aiPct < 98
-                        ? `AI… ${aiPct}%`
-                        : "Thinking…"
-                      : "AI"}
-                  </option>
-                  {AI_ACTIONS.map((a) => (
-                    <option key={a.id} value={a.id}>{a.label}</option>
-                  ))}
-                </select>
-                <MagicWand size={12} className="pointer-events-none absolute right-2 text-violet" aria-hidden />
-              </div>
+              <button
+                type="button"
+                onClick={() => (aiPromptOpen ? setAiPromptOpen(false) : openAiPromptWithCursor())}
+                className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                  aiPromptOpen
+                    ? "border-border-strong bg-primary text-on-primary shadow-xs"
+                    : "border-border-strong/60 bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)] hover:border-border-strong"
+                }`}
+                title="Unified Ask AI command bar (Ctrl/Cmd+J or /ai)"
+              >
+                <Sparkle size={12} weight="fill" />
+                {busy && aiPct !== null && aiPct < 98 ? `AI… ${aiPct}%` : "Ask AI"}
+                <span className="hidden sm:inline opacity-65 text-[10px] ml-0.5">⌘J</span>
+              </button>
             )}
           </div>
         </div>
       </div>
+
+      {!locked && aiPromptOpen && (
+        <div
+          role="region"
+          aria-label="Ask AI to write in note"
+          className="scroll-thin flex max-h-[44vh] flex-col gap-2 overflow-y-auto rounded-2xl border-[1.5px] border-border-strong/60 bg-surface-2 p-3 shrink-0 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-fg">
+              <Sparkle size={14} weight="fill" className="text-[var(--domain-notes-text)]" />
+              <span>Ask AI — Write Full Notes &amp; Diagrams</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setAiContextMode((m) => (m === "open" ? "notes" : "open"))}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                  aiContextMode === "notes"
+                    ? "border-border-strong bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]"
+                    : "border-line bg-surface text-muted hover:text-fg"
+                }`}
+                title="Open AI uses full LLM knowledge. + My Notes attaches relevant saved notes."
+              >
+                {aiContextMode === "notes" ? "+ My Notes" : "Open AI"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAiIncludeNote((v) => !v)}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold transition ${
+                  aiIncludeNote
+                    ? "border-border-strong bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]"
+                    : "border-line bg-surface text-muted hover:text-fg"
+                }`}
+                title="Include the current note text as context"
+              >
+                {aiIncludeNote ? "With This Note" : "Fresh Topic"}
+              </button>
+              <button
+                type="button"
+                aria-label="Close AI prompt"
+                onClick={() => {
+                  aiAbortRef.current?.abort();
+                  setAiPromptOpen(false);
+                }}
+                className="grid size-6 place-items-center rounded-full border border-line bg-surface text-muted hover:text-fg transition"
+              >
+                <X size={12} weight="bold" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex gap-2">
+            <textarea
+              rows={2}
+              value={aiPromptText}
+              onChange={(e) => setAiPromptText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  void runFreeformAiPrompt();
+                }
+              }}
+              placeholder="e.g. Write complete study notes on TCP congestion control with a Mermaid state diagram, comparison table, formulas, and exam questions…"
+              className="input min-h-[56px] flex-1 resize-y text-xs leading-relaxed"
+            />
+            <div className="flex flex-col gap-1.5 shrink-0">
+              {busy ? (
+                <button
+                  type="button"
+                  onClick={() => aiAbortRef.current?.abort()}
+                  className="btn btn-sm border-danger/60 text-danger"
+                >
+                  Stop
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!aiPromptText.trim()}
+                  onClick={() => void runFreeformAiPrompt()}
+                  className="btn btn-lime btn-sm gap-1"
+                >
+                  <Sparkle size={12} weight="fill" /> Generate
+                </button>
+              )}
+              <select
+                aria-label="Insert mode"
+                value={aiPromptMode}
+                onChange={(e) => setAiPromptMode(e.target.value as NotePlacement)}
+                className="rounded-lg border border-line bg-surface px-2 py-1 text-[11px] font-bold text-fg outline-none"
+                title="Choose where to place generated content without overwriting your notes"
+              >
+                <option value="append">Append to end</option>
+                <option value="cursor">Insert at cursor</option>
+                <option value="new_note">New note</option>
+                <option value="replace">Replace note</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1">
+            {[
+              "Write complete notes on this topic with a Mermaid diagram, comparison table, and exam questions",
+              "Create a detailed Mermaid flowchart/sequence diagram explaining the core mechanism",
+              "Add a structured Markdown comparison table with pros, cons, and use cases",
+              "Write a step-by-step derivation with KaTeX equations and a worked example",
+            ].map((chip, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setAiPromptText(chip)}
+                className="rounded-full border border-line bg-surface px-2.5 py-0.5 text-[11px] font-semibold text-muted hover:border-border-strong hover:text-fg transition"
+              >
+                {["Full note + diagram", "Mermaid diagram", "Comparison table", "Math derivation"][idx]}
+              </button>
+            ))}
+            <span className="mx-1 h-3 w-px bg-line/50" aria-hidden />
+            {AI_ACTIONS.map((a) => (
+              <button
+                key={a.id}
+                type="button"
+                disabled={busy}
+                onClick={() => void ai(a.id)}
+                className="rounded-full border border-line/70 bg-surface-2 px-2 py-0.5 text-[10.5px] font-bold text-fg hover:border-border-strong hover:bg-[var(--domain-notes-tint)] transition"
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+
+          {aiStreamPreview !== null && (
+            <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/40 pb-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-bold text-muted">
+                    {busy ? (aiStatus || "Streaming…") : "Preview — ready to insert"}
+                  </span>
+                  {!busy && lastNoteAiEngine && (
+                    <span className="rounded-full border border-line bg-surface-2 px-2 py-0.5 font-mono text-[10px] font-bold text-muted">
+                      {lastNoteAiEngine}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!busy && aiStreamPreview.trim() && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void applyAiStream("append")}
+                        className={aiPromptMode === "append" ? "btn btn-lime btn-sm" : "btn btn-ghost btn-sm"}
+                      >
+                        Append
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void applyAiStream("cursor")}
+                        className={aiPromptMode === "cursor" ? "btn btn-lime btn-sm" : "btn btn-ghost btn-sm"}
+                      >
+                        At Cursor
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void applyAiStream("new_note")}
+                        className={aiPromptMode === "new_note" ? "btn btn-lime btn-sm" : "btn btn-ghost btn-sm"}
+                      >
+                        New Note
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void applyAiStream("replace")}
+                        className="btn btn-ghost btn-sm text-danger"
+                      >
+                        Replace
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      aiAbortRef.current?.abort();
+                      setAiStreamPreview(null);
+                      setAiPct(null);
+                      setAiStatus("");
+                    }}
+                    className="btn btn-ghost btn-sm"
+                  >
+                    Discard
+                  </button>
+                </div>
+              </div>
+              <div className="scroll-thin max-h-72 overflow-y-auto pr-1">
+                {aiStreamPreview.trim() ? (
+                  <MarkdownView
+                    source={busy ? stabilizeStreamingMarkdown(debouncedStreamPreview || aiStreamPreview) : aiStreamPreview}
+                    className="!text-xs"
+                  />
+                ) : (
+                  <p className="text-xs text-muted">Thinking…</p>
+                )}
+              </div>
+              {!busy && aiStreamPreview.trim() && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void runRefinePreview();
+                  }}
+                  className="flex items-center gap-2 border-t border-line/40 pt-2"
+                >
+                  <input
+                    value={aiRefineText}
+                    onChange={(e) => setAiRefineText(e.target.value)}
+                    placeholder="Refine this preview (e.g. add a sequence diagram, expand section 2, make a comparison table)…"
+                    className="input !min-h-8 flex-1 text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!aiRefineText.trim()}
+                    className="btn btn-sm shrink-0"
+                  >
+                    Refine
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {pendingAiReview && (
         <div
@@ -2131,12 +2756,65 @@ export function NoteEditor({
         />
       )}
 
+      {outlineOpen && (mode === "rich" ? toc.length > 0 : headings.length > 0) && (
+        <aside
+          aria-label="Sticky note outline"
+          className="hidden xl:flex fixed right-6 top-28 z-20 w-52 max-h-[65vh] flex-col gap-1.5 rounded-2xl border border-line/70 bg-surface/95 p-3 shadow-lg backdrop-blur-xs overflow-y-auto scroll-thin"
+        >
+          <div className="flex items-center justify-between border-b border-line/40 pb-1">
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted">Outline</span>
+            <button
+              type="button"
+              aria-label="Close outline"
+              onClick={() => setOutlineOpen(false)}
+              className="grid size-5 place-items-center rounded-full hover:bg-surface-2 text-muted"
+            >
+              <X size={11} weight="bold" />
+            </button>
+          </div>
+          {(mode === "rich" ? toc.map((it) => ({ level: it.level, text: it.textContent, idx: 0 })) : headings).map((h, i) => (
+            <button
+              key={`${h.text}-${i}`}
+              type="button"
+              onClick={() => jumpToHeading(h)}
+              className={`truncate rounded-lg px-2 py-1 text-left text-[11px] transition hover:bg-surface-2 hover:text-fg ${
+                h.level === 3 ? "pl-4 text-muted" : "font-bold text-fg"
+              }`}
+            >
+              {h.text}
+            </button>
+          ))}
+        </aside>
+      )}
+
+      <Modal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} title="Keyboard Shortcuts">
+        <div className="space-y-2 text-xs">
+          {[
+            { keys: "Ctrl / ⌘ + J", desc: "Toggle unified Ask AI command bar" },
+            { keys: "Ctrl / ⌘ + E", desc: "Toggle Edit / Read mode" },
+            { keys: "Ctrl / ⌘ + \\", desc: "Toggle Focus Mode" },
+            { keys: "/ai", desc: "Open Ask AI directly at cursor" },
+            { keys: "/", desc: "Slash commands (blocks, diagrams, formulas)" },
+            { keys: "[[", desc: "Link to another note (wikilink)" },
+            { keys: "Tab", desc: "Accept inline Ghost AI completion" },
+          ].map((item) => (
+            <div key={item.keys} className="flex items-center justify-between gap-3 rounded-xl border border-line/40 bg-surface-2/60 px-3 py-2">
+              <span className="font-medium text-fg">{item.desc}</span>
+              <kbd className="rounded-lg border border-line bg-surface px-2 py-0.5 font-mono text-[11px] font-bold text-fg shrink-0">
+                {item.keys}
+              </kbd>
+            </div>
+          ))}
+        </div>
+      </Modal>
+
       {exportOpen && (
         <NoteExportModal
           open={exportOpen}
           onClose={() => setExportOpen(false)}
           note={note}
           content={content}
+          folderName={folderName}
           onExport={handleExport}
         />
       )}

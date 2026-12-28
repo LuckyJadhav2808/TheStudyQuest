@@ -1,12 +1,9 @@
 "use client";
 import { emit } from "@/core/events";
-import { db } from "@/core/db";
-import { getCachedAiProvider } from "@/core/settings";
 import { flashcardsRepo, notesRepo } from "@/core/repos";
 import type { Note } from "@/core/types";
-import { askAI } from "@/lib/aiClient";
-import { getPuterStatus } from "@/lib/puterAi";
-import { runLocalAi } from "@/lib/localAi";
+import { streamAI, type AiContextMode } from "@/lib/aiClient";
+import { buildDiagramPrompt, MERMAID_ARCHITECT_SYSTEM, NOTE_AUTHOR_SYSTEM, sanitizeMermaidCode, stripOuterMarkdownFence } from "@/lib/aiPrompting";
 import { extractTopics } from "@/lib/localNlp";
 import { renderCachedDiagramSvg, normalizeDiagramLang } from "@/lib/diagramCache";
 import { renderMarkdown, mdToText } from "@/lib/markdown";
@@ -15,6 +12,17 @@ import { formatExtractiveNotes } from "@/lib/textRank";
 import { extractPendingTopics, generateSyllabusNotesWithCloud, splitSyllabusTopics } from "@/lib/syllabusNotes";
 import { fetchWikiTopicNotes } from "@/lib/wikiContext";
 import { downloadBlob } from "@/lib/utils";
+import {
+  buildPrintPageCss,
+  computeReadingStats,
+  DEFAULT_EXPORT_OPTIONS,
+  extractTocHeadings,
+  isDarkExportTheme,
+  type ExportOptions,
+  type ExportTheme,
+} from "./exportHelpers";
+
+export type { ExportOptions, ExportTheme } from "./exportHelpers";
 
 const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
 
@@ -326,12 +334,12 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
 }
 
-export type ExportTheme = "white" | "black" | "pastel" | "obsidian";
-
-export const EXPORT_THEMES: { id: ExportTheme; label: string; bg: string; fg: string; accent: string }[] = [
-  { id: "white", label: "White", bg: "#ffffff", fg: "#111111", accent: "#e4e4e7" },
-  { id: "black", label: "Black", bg: "#000000", fg: "#fafafa", accent: "#27272a" },
+export const EXPORT_THEMES: { id: ExportTheme; label: string; bg: string; fg: string; accent: string; font?: string }[] = [
+  { id: "white", label: "White · Modern", bg: "#ffffff", fg: "#111111", accent: "#e4e4e7" },
+  { id: "academic", label: "Academic · Serif", bg: "#ffffff", fg: "#111111", accent: "#d4d4d8", font: "Georgia, 'Times New Roman', serif" },
+  { id: "sepia", label: "Sepia · Paper", bg: "#f4ecd8", fg: "#433422", accent: "#dcc79f", font: "Georgia, 'Times New Roman', serif" },
   { id: "pastel", label: "Light · Mint", bg: "#f6f6f4", fg: "#141416", accent: "#b9ecc0" },
+  { id: "black", label: "Black · OLED", bg: "#000000", fg: "#fafafa", accent: "#27272a" },
   { id: "obsidian", label: "Dark · Obsidian", bg: "#141414", fg: "#f9f9f9", accent: "#cf4300" },
 ];
 
@@ -349,6 +357,7 @@ const EXPORT_PALETTES: Record<
     tint: string;
     tintText: string;
     shadow: string;
+    font: string;
   }
 > = {
   white: {
@@ -363,6 +372,35 @@ const EXPORT_PALETTES: Record<
     tint: "#f4f4f5",
     tintText: "#18181b",
     shadow: "0 8px 24px -10px rgba(0,0,0,0.1)",
+    font: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif",
+  },
+  academic: {
+    bg: "#ffffff",
+    surface: "#ffffff",
+    surface2: "#f7f7f5",
+    fg: "#111111",
+    muted: "#525252",
+    border: "#27272a",
+    primary: "#18181b",
+    onPrimary: "#ffffff",
+    tint: "#f4f4f5",
+    tintText: "#18181b",
+    shadow: "none",
+    font: "Georgia,'Times New Roman',serif",
+  },
+  sepia: {
+    bg: "#f4ecd8",
+    surface: "#faf5e6",
+    surface2: "#ece0c3",
+    fg: "#433422",
+    muted: "#6e5a42",
+    border: "#8c7250",
+    primary: "#433422",
+    onPrimary: "#faf5e6",
+    tint: "#eadcb9",
+    tintText: "#433422",
+    shadow: "0 8px 24px -12px rgba(67,52,34,0.16)",
+    font: "Georgia,'Times New Roman',serif",
   },
   black: {
     bg: "#000000",
@@ -376,6 +414,7 @@ const EXPORT_PALETTES: Record<
     tint: "#18181b",
     tintText: "#fafafa",
     shadow: "0 12px 32px -12px rgba(0,0,0,0.8)",
+    font: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif",
   },
   pastel: {
     bg: "#f6f6f4",
@@ -389,11 +428,12 @@ const EXPORT_PALETTES: Record<
     tint: "#d9f4dc",
     tintText: "#11421d",
     shadow: "0 8px 24px -10px rgba(20, 20, 22, 0.1)",
+    font: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif",
   },
   obsidian: {
-    bg: "#000000",
-    surface: "#141414",
-    surface2: "#242424",
+    bg: "#141414",
+    surface: "#1a1a1a",
+    surface2: "#262626",
     fg: "#f9f9f9",
     muted: "#a7a7a7",
     border: "#404040",
@@ -402,6 +442,7 @@ const EXPORT_PALETTES: Record<
     tint: "#26140a",
     tintText: "#ff9c66",
     shadow: "0 12px 32px -12px rgba(0,0,0,0.9)",
+    font: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif",
   },
 };
 
@@ -421,10 +462,19 @@ function readThemeTokens(theme?: ExportTheme) {
     tint: v("--domain-notes-tint", "Canvas"),
     tintText: v("--domain-notes-text", "CanvasText"),
     shadow: v("--shadow-card", "4px 4px 0 CanvasText"),
+    font: "system-ui,-apple-system,Segoe UI,Roboto,sans-serif",
   };
 }
 
-export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx" | "pptx", theme?: ExportTheme): Promise<void> {
+export async function exportNote(
+  note: Note,
+  kind: "md" | "html" | "txt" | "docx" | "pptx",
+  themeOrOpts?: ExportTheme | ExportOptions
+): Promise<void> {
+  const opts: ExportOptions =
+    typeof themeOrOpts === "string"
+      ? { ...DEFAULT_EXPORT_OPTIONS, theme: themeOrOpts }
+      : themeOrOpts ?? DEFAULT_EXPORT_OPTIONS;
   const base = safeFileBase(note.title);
   if (kind === "md") {
     downloadBlob(`${base}.md`, serializeNoteMarkdown(note), "text/markdown;charset=utf-8");
@@ -436,7 +486,7 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
   }
   if (kind === "docx") {
     const { htmlToDocxBlob } = await import("@/features/reader/docUtils");
-    const rendered = await renderMarkdown(note.content ?? "");
+    const rendered = await renderExportHtmlBody(note.content ?? "", false);
     const blob = await htmlToDocxBlob(note.title || "StudyQuest Note", rendered);
     downloadBlob(`${base}.docx`, blob, "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
     return;
@@ -447,10 +497,24 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
     downloadBlob(`${base}.pptx`, blob, "application/vnd.openxmlformats-officedocument.presentationml.presentation");
     return;
   }
-  const darkExport = theme === "black" || theme === "obsidian";
+  const darkExport = isDarkExportTheme(opts.theme);
   const body = await renderExportHtmlBody(note.content ?? "", darkExport);
-  const t = readThemeTokens(theme);
+  const t = readThemeTokens(opts.theme);
+  const stats = computeReadingStats(note.content ?? "");
+  const toc = opts.includeToc ? extractTocHeadings(note.content ?? "") : [];
   const tagsHtml = note.tags.map((tag) => `<span class="tag">#${escapeHtml(tag)}</span>`).join("");
+  const tocHtml = toc.length
+    ? `<nav class="toc"><strong>Contents</strong><ul>${toc
+        .map((h) => `<li class="lvl-${h.level}"><a href="#${escapeHtml(h.id)}">${escapeHtml(h.text)}</a></li>`)
+        .join("")}</ul></nav>`
+    : "";
+  const densityCss =
+    opts.density === "compact"
+      ? "font-size:12.5px;line-height:1.45"
+      : opts.density === "spacious"
+        ? "font-size:16px;line-height:1.85"
+        : "font-size:14.5px;line-height:1.68";
+  const pageCss = buildPrintPageCss(opts);
   const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -461,49 +525,59 @@ export async function exportNote(note: Note, kind: "md" | "html" | "txt" | "docx
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&display=swap">
 <style>
   :root{--bg:${t.bg};--surface:${t.surface};--surface2:${t.surface2};--fg:${t.fg};--muted:${t.muted};--border:${t.border};--primary:${t.primary};--on-primary:${t.onPrimary};--tint:${t.tint};--tint-text:${t.tintText};--shadow:${t.shadow}}
+  ${pageCss}
   *{box-sizing:border-box}
-  body{margin:0;padding:32px 16px;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.7}
-  .card{max-width:820px;margin:0 auto;background:var(--surface);border:2px solid var(--border);border-radius:28px;box-shadow:var(--shadow);padding:32px 36px}
-  .meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:14px;font-size:12px;color:var(--muted)}
-  .badge{background:var(--tint);color:var(--tint-text);border:1.5px solid var(--border);border-radius:999px;padding:3px 10px;font-weight:800;font-size:11px}
-  .tag{background:var(--surface2);border:1px solid var(--border);border-radius:999px;padding:2px 9px;font-weight:700;font-size:11px;color:var(--fg)}
-  h1.title{margin:0 0 18px;font-size:32px;line-height:1.15;letter-spacing:-0.02em}
-  hr.div{border:0;border-top:1.5px solid var(--border);opacity:.2;margin:0 0 22px}
-  .prose h1,.prose h2,.prose h3{margin:1.3em 0 .45em;line-height:1.25}
+  body{margin:0;padding:32px 16px;background:var(--bg);color:var(--fg);font-family:${t.font};${densityCss}}
+  .card{max-width:${opts.columns === 2 ? "980px" : "820px"};margin:0 auto;background:var(--surface);border:1.5px solid var(--border);border-radius:24px;box-shadow:var(--shadow);padding:${opts.density === "compact" ? "22px 26px" : "34px 38px"}}
+  .meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:12px;font-size:12px;color:var(--muted)}
+  .badge{background:var(--tint);color:var(--tint-text);border:1.5px solid var(--border);border-radius:999px;padding:2px 10px;font-weight:800;font-size:11px}
+  .tag{background:var(--surface2);border:1px solid var(--border);border-radius:999px;padding:1px 8px;font-weight:700;font-size:11px;color:var(--fg)}
+  h1.title{margin:0 0 14px;font-size:${opts.density === "compact" ? "24px" : "32px"};line-height:1.15;letter-spacing:-0.02em}
+  hr.div{border:0;border-top:1.5px solid var(--border);opacity:.2;margin:0 0 20px}
+  .toc{margin:0 0 20px;padding:12px 16px;border-radius:14px;border:1px solid var(--border);background:var(--surface2);font-size:13px}
+  .toc ul{margin:6px 0 0;padding-left:18px;list-style:none}
+  .toc li.lvl-3{padding-left:14px;opacity:.85}
+  .toc a{color:var(--fg);text-decoration:none}
+  .prose{${opts.columns === 2 ? "column-count:2;column-gap:26px;" : ""}}
+  .prose h1,.prose h2,.prose h3{margin:1.25em 0 .45em;line-height:1.25;break-after:avoid}
   .prose h2{position:relative;padding-bottom:6px}
   .prose h2::after{content:"";position:absolute;left:0;bottom:0;width:34px;height:3px;border-radius:999px;background:#84d892}
-  .prose p{margin:.75em 0}
+  .prose p{margin:.7em 0}
   .prose a{color:var(--tint-text);font-weight:700}
   .prose mark{background:#d9f99d;color:#141416;padding:1px 5px;border-radius:5px}
   .prose u{text-decoration:underline;text-decoration-color:#3b82f6;text-decoration-thickness:2px;text-underline-offset:3px}
   .prose .u-wavy{text-decoration:underline wavy #3b82f6;text-decoration-thickness:1.6px;text-underline-offset:3px}
-  .prose .margin-note{font-family:'Caveat',cursive;color:#3b82f6;font-size:1.12em;font-weight:700;margin-left:6px}
-  .prose .diagram-export{margin:16px 0;padding:10px;text-align:center}
+  .prose .margin-note{font-family:'Caveat',cursive;color:#3b82f6;font-size:1.12em;font-weight:700;margin-left:6px;${opts.includeMarginNotes ? "" : "display:none;"}}
+  .prose .diagram-export{margin:16px 0;padding:10px;text-align:center;break-inside:avoid}
   .prose .diagram-export svg{max-width:100%;height:auto}
-  .prose blockquote,.prose .callout{margin:14px 0;padding:12px 16px;border-left:4px solid var(--border);background:var(--surface2);border-radius:14px}
+  .prose blockquote,.prose .callout{margin:14px 0;padding:12px 16px;border-left:4px solid var(--border);background:var(--surface2);border-radius:14px;break-inside:avoid}
   .prose .callout-title{font-size:11px;font-weight:800;letter-spacing:.05em;margin-bottom:4px;color:var(--tint-text)}
-  .prose pre{overflow:auto;padding:14px 16px;border-radius:16px;border:1.5px solid var(--border);background:var(--surface2);font-size:13px}
+  .prose pre{overflow:auto;padding:12px 14px;border-radius:14px;border:1.5px solid var(--border);background:var(--surface2);font-size:0.9em;break-inside:avoid}
   .prose code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.9em;background:var(--surface2);padding:2px 5px;border-radius:6px}
   .prose pre code{background:transparent;padding:0}
-  .prose table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
-  .prose th,.prose td{border:1.5px solid var(--border);padding:8px 10px;text-align:left}
+  .prose table{width:100%;border-collapse:collapse;margin:14px 0;font-size:0.92em}
+  .prose thead{display:table-header-group}
+  .prose tr{break-inside:avoid}
+  .prose th,.prose td{border:1.5px solid var(--border);padding:7px 9px;text-align:left}
   .prose th{background:var(--tint);color:var(--tint-text)}
-  .prose img{display:block;max-width:100%;height:auto;margin:16px 0;border-radius:16px;border:1.5px solid var(--border)}
-  .sq-footer{margin-top:28px;padding-top:12px;border-top:1px solid var(--surface2);text-align:center;font-size:11px;color:var(--muted)}
-  @media print{body{padding:0;background:#fff}.card{border:0;box-shadow:none;padding:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+  .prose img{display:block;max-width:100%;height:auto;margin:16px 0;border-radius:14px;border:1.5px solid var(--border);break-inside:avoid}
+  .sq-footer{margin-top:26px;padding-top:12px;border-top:1px solid var(--surface2);text-align:center;font-size:11px;color:var(--muted)}
+  @media print{body{padding:0}.card{border:0;box-shadow:none;padding:0;max-width:none}}
 </style>
 </head>
 <body>
   <article class="card">
-    <div class="meta">
+    ${opts.includeHeader ? `<div class="meta">
       <span class="badge">StudyQuest Note</span>
       <span>${new Date(note.updatedAt).toLocaleDateString()}</span>
+      <span>${stats.words} words · ~${stats.readMinutes} min read</span>
       ${tagsHtml}
     </div>
     <h1 class="title">${escapeHtml(note.title || "Untitled note")}</h1>
-    <hr class="div">
+    <hr class="div">` : ""}
+    ${tocHtml}
     <div class="prose">${body}</div>
-    <footer class="sq-footer">Made with StudyQuest Notes</footer>
+    ${opts.includeFooter ? `<footer class="sq-footer">Made with StudyQuest Notes</footer>` : ""}
   </article>
 </body>
 </html>`;
@@ -553,6 +627,36 @@ function beautifyLocally(md: string): string {
     .trim();
 }
 
+/** Generates rich, unrestricted Markdown directly from any user prompt using the active AI chain. */
+export async function generateNoteFromPrompt(opts: {
+  prompt: string;
+  currentNote?: string;
+  noteTitle?: string;
+  contextMode?: AiContextMode;
+  includeCurrentNote?: boolean;
+  signal?: AbortSignal;
+  onChunk?: (full: string) => void;
+  onProgress?: (pct: number, status?: string) => void;
+}): Promise<{ markdown: string; suggestedTitle?: string }> {
+  const cleanPrompt = opts.prompt.trim();
+  if (!cleanPrompt) return { markdown: "" };
+
+  const raw = await streamAI([{ role: "user", content: cleanPrompt }], {
+    system: NOTE_AUTHOR_SYSTEM,
+    contextMode: opts.contextMode ?? "open",
+    includeRefs: false,
+    currentNote: opts.includeCurrentNote ? opts.currentNote?.slice(0, 60000) : undefined,
+    signal: opts.signal,
+    onChunk: opts.onChunk ? (txt) => opts.onChunk?.(stripOuterMarkdownFence(txt)) : undefined,
+    onProgress: opts.onProgress,
+  });
+
+  const markdown = stripOuterMarkdownFence(raw);
+  const suggestedTitle =
+    isUntitledTitle(opts.noteTitle) && markdown ? extractAutoTitle(markdown, cleanPrompt.slice(0, 60)) : undefined;
+  return { markdown, suggestedTitle };
+}
+
 /** Returns the new note content (or null when the result went to flashcards). */
 export async function runAiAction(
   action: AiAction,
@@ -561,18 +665,10 @@ export async function runAiAction(
   explicitSyllabus?: string,
   signal?: AbortSignal
 ): Promise<{ content: string | null; message: string; suggestedTitle?: string }> {
-  const src = note.content.slice(0, 12000);
+  const src = note.content.slice(0, 60000);
   if (!src.trim() && !explicitSyllabus?.trim() && action !== "beautify") {
-    return { content: null, message: "Add some note text first so AI has material to work with." };
+    return { content: null, message: "Add some note text or select a topic first — or use Ask AI to write from any prompt." };
   }
-  const useCloud = await (async () => {
-    if (typeof navigator === "undefined" || !navigator.onLine) return false;
-    const row = await db.settings.get("main").catch(() => null);
-    const provider = row?.aiProvider ?? getCachedAiProvider();
-    if (provider !== "puter") return false;
-    const st = await getPuterStatus();
-    return st.signedIn;
-  })();
 
   switch (action) {
     case "instant_notes": {
@@ -598,7 +694,7 @@ export async function runAiAction(
       }
 
       const prefix = note.content.trimEnd() ? `${note.content.trimEnd()}\n\n` : "";
-      if (useCloud) {
+      try {
         const res = await generateSyllabusNotesWithCloud(topics, note.title, onProgress, signal);
         if (res.markdown.trim()) {
           const suggestedTitle = isUntitledTitle(note.title) ? extractAutoTitle(res.markdown, topics[0]) : undefined;
@@ -606,11 +702,15 @@ export async function runAiAction(
             content: `${prefix}${res.markdown}\n`,
             message: res.aborted
               ? `Stopped after ${res.completedBatches}/${res.totalBatches} batches — kept generated notes.`
-              : `Generated visual notes for ${topics.length} topic${topics.length === 1 ? "" : "s"} (Cloud AI)`,
+              : `Generated visual notes for ${topics.length} topic${topics.length === 1 ? "" : "s"}`,
             suggestedTitle,
           };
         }
         if (res.aborted) {
+          return { content: null, message: "Generation stopped." };
+        }
+      } catch (err) {
+        if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) {
           return { content: null, message: "Generation stopped." };
         }
       }
@@ -620,7 +720,7 @@ export async function runAiAction(
         const suggestedTitle = isUntitledTitle(note.title) ? extractAutoTitle(wikiNotes, topics[0]) : undefined;
         return { content: `${prefix}${wikiNotes}\n`, message: "Topic notes generated (Wikipedia + TextRank)", suggestedTitle };
       }
-      return { content: null, message: "Connect online (Wikipedia) or enable Cloud AI (Puter) in Settings to expand syllabus topics." };
+      return { content: null, message: "Connect an AI engine in Settings (Puter Cloud or Native Ollama) to expand syllabus topics." };
     }
     case "flashcards": {
       const cards = buildLocalCards(note);
@@ -631,32 +731,38 @@ export async function runAiAction(
       return { content: beautifyLocally(note.content), message: "Formatting cleaned (Local)" };
     }
     case "summary": {
-      const local = useCloud
-        ? await askAI(`Summarize this study note into 3-5 crisp Markdown bullet points with **bold** key terms:\n\n${src}`)
-        : await runLocalAi(src, "summarize", onProgress);
-      return { content: `${note.content}\n\n## AI summary\n\n${local}\n`, message: "Summary added" };
+      const out = await streamAI(
+        [{ role: "user", content: `Summarize this study note thoroughly into well-structured Markdown bullet points with **bold** key terms and a brief takeaway callout:\n\n${src}` }],
+        { system: NOTE_AUTHOR_SYSTEM, contextMode: "open", includeRefs: false, signal, onProgress }
+      );
+      return { content: `${note.content}\n\n## AI Summary\n\n${stripOuterMarkdownFence(out)}\n`, message: "Summary added" };
     }
     case "short_notes": {
-      const notes = useCloud
-        ? await askAI(`Turn this into compact revision short notes with ### Key takeaways, concise bullets, and **bold** terms:\n\n${src}`)
-        : await runLocalAi(src, "short_notes", onProgress);
-      return { content: `${note.content}\n\n## Short notes\n\n${notes}\n`, message: "Short notes added" };
+      const notes = await streamAI(
+        [{ role: "user", content: `Turn this into clean, high-yield revision notes with ### Key takeaways, structured bullets, **bold** terms, and a comparison table or mini diagram where helpful:\n\n${src}` }],
+        { system: NOTE_AUTHOR_SYSTEM, contextMode: "open", includeRefs: false, signal, onProgress }
+      );
+      return { content: `${note.content}\n\n## Revision Notes\n\n${stripOuterMarkdownFence(notes)}\n`, message: "Short notes added" };
     }
     case "diagram": {
-      const diagram = useCloud
-        ? await askAI(`Convert this into a valid Mermaid flowchart inside a \`\`\`mermaid code block using flowchart TD. Quote node labels like A["Step"]. Output ONLY the \`\`\`mermaid block:\n\n${src}`)
-        : await runLocalAi(src, "diagram", onProgress);
-      return { content: `${note.content}\n\n## Concept diagram\n\n${diagram}\n`, message: "Mermaid diagram added" };
+      const raw = await streamAI(
+        [{ role: "user", content: buildDiagramPrompt("the concepts, flow, and relationships in this study note", "auto", src) }],
+        { system: MERMAID_ARCHITECT_SYSTEM, contextMode: "open", includeRefs: false, signal, onProgress }
+      );
+      const body = sanitizeMermaidCode(raw);
+      return { content: `${note.content}\n\n## Concept Diagram\n\n\`\`\`mermaid\n${body}\n\`\`\`\n`, message: "Mermaid diagram added" };
     }
     case "quiz": {
       try {
-        const quizMd = useCloud
-          ? await askAI(`Write 5 active-recall study questions as a numbered list, followed by a ### Answers numbered list:\n\n${src}`)
-          : await runLocalAi(src, "quiz", onProgress);
+        const quizMd = await streamAI(
+          [{ role: "user", content: `Write 5 thoughtful active-recall study questions (mix of conceptual, application, and edge-case) as a numbered list, followed by a ### Answers numbered list with clear explanations:\n\n${src}` }],
+          { system: NOTE_AUTHOR_SYSTEM, contextMode: "open", includeRefs: false, signal, onProgress }
+        );
         if (quizMd.trim()) {
-          return { content: `${note.content}\n\n## Quick quiz\n\n${quizMd}\n`, message: "Quiz generated" };
+          return { content: `${note.content}\n\n## Practice Quiz\n\n${stripOuterMarkdownFence(quizMd)}\n`, message: "Quiz generated" };
         }
-      } catch {
+      } catch (err) {
+        if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) throw err;
         /* fallback to deterministic local NLP */
       }
       const cards = buildLocalCards(note);
@@ -665,17 +771,19 @@ export async function runAiAction(
       return { content: `${note.content}\n\n## Quick quiz (Local NLP)\n\n${qs}\n\n### Answers\n\n${ans}\n`, message: "Quiz generated (Local NLP)" };
     }
     case "eli5": {
-      const local = useCloud
-        ? await askAI(`Explain this simply for a student in plain language, followed by a 1-sentence concrete analogy:\n\n${src}`)
-        : await runLocalAi(src, "eli5", onProgress);
-      return { content: `${note.content}\n\n## Explained simply\n\n${local}\n`, message: "Simple explanation added" };
+      const out = await streamAI(
+        [{ role: "user", content: `Explain this clearly in intuitive, beginner-friendly language using an everyday analogy, step-by-step breakdown, and a concrete example:\n\n${src}` }],
+        { system: NOTE_AUTHOR_SYSTEM, contextMode: "open", includeRefs: false, signal, onProgress }
+      );
+      return { content: `${note.content}\n\n## Explained Simply\n\n${stripOuterMarkdownFence(out)}\n`, message: "Simple explanation added" };
     }
     case "advanced": {
-      if (useCloud) {
-        const deep = await askAI(`Provide an advanced, exam-depth explanation covering edge cases, trade-offs, and key mechanisms:\n\n${src}`);
-        if (deep.trim()) {
-          return { content: `${note.content}\n\n## Going deeper\n\n${deep}\n`, message: "Deep-dive explanation added" };
-        }
+      const deep = await streamAI(
+        [{ role: "user", content: `Provide a deep, rigorous, exam- and interview-ready explanation covering underlying mechanisms, mathematical intuition or formulas where relevant, edge cases, trade-offs, comparison tables, and a Mermaid diagram if helpful:\n\n${src}` }],
+        { system: NOTE_AUTHOR_SYSTEM, contextMode: "open", includeRefs: false, signal, onProgress }
+      );
+      if (deep.trim()) {
+        return { content: `${note.content}\n\n## Deep Dive\n\n${stripOuterMarkdownFence(deep)}\n`, message: "Deep-dive explanation added" };
       }
       const topics = extractTopics(src, 5);
       const list = topics.map((t) => `- **${t}:** Edge cases, trade-offs, and real-world constraints.`).join("\n");

@@ -47,7 +47,7 @@ export async function signOutPuter(): Promise<void> {
 
 export async function streamPuterChat(
   messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-  opts: { model?: string; signal?: AbortSignal; onChunk?: (full: string) => void } = {}
+  opts: { model?: string; signal?: AbortSignal; onChunk?: (full: string) => void; temperature?: number } = {}
 ): Promise<string> {
   const puter = await loadPuter();
   if (!puter.auth.isSignedIn()) {
@@ -57,8 +57,14 @@ export async function streamPuterChat(
   const stream = await puter.ai.chat(messages, {
     model: opts.model || "gpt-4o-mini",
     stream: true,
+    ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
     signal: opts.signal,
   });
+
+  if (typeof stream === "string") {
+    opts.onChunk?.(stream);
+    return stream.trim();
+  }
 
   let full = "";
   for await (const part of stream) {

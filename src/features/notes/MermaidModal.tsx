@@ -4,7 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/misc";
-import { renderMermaid } from "@/lib/markdown";
+import { askAI } from "@/lib/aiClient";
+import {
+  buildDiagramPrompt,
+  DIAGRAM_TYPE_OPTIONS,
+  MERMAID_ARCHITECT_SYSTEM,
+  sanitizeMermaidCode,
+  type MermaidDiagramType,
+} from "@/lib/aiPrompting";
+import { renderCachedDiagramSvg } from "@/lib/diagramCache";
 import { SketchPanel } from "./SketchModal";
 
 const MERMAID_TEMPLATES: { label: string; code: string }[] = [
@@ -51,8 +59,11 @@ export function MermaidModal({
   onInsert: (block: string) => void;
   onInsertImage?: (dataUrl: string, alt: string) => void;
 }) {
-  const [tab, setTab] = useState<"sketch" | "excalidraw" | "mermaid">("sketch");
+  const [tab, setTab] = useState<"ai" | "sketch" | "excalidraw" | "mermaid">("ai");
   const [code, setCode] = useState(MERMAID_TEMPLATES[0].code);
+  const [aiDesc, setAiDesc] = useState("");
+  const [diagramType, setDiagramType] = useState<MermaidDiagramType>("auto");
+  const [aiBusy, setAiBusy] = useState(false);
   const [err, setErr] = useState("");
   const host = useRef<HTMLDivElement>(null);
   const [exMod, setExMod] = useState<ExcalidrawModule | null>(null);
@@ -71,15 +82,94 @@ export function MermaidModal({
   }, [open, tab, exMod]);
 
   useEffect(() => {
-    if (!open || tab !== "mermaid") return;
+    if (!open || (tab !== "mermaid" && tab !== "ai")) return;
+    let alive = true;
     const t = setTimeout(() => {
       if (!host.current) return;
-      renderMermaid(host.current, code, "mm" + Math.random().toString(36).slice(2))
-        .then(() => setErr(""))
-        .catch((e: unknown) => setErr(e instanceof Error ? e.message.slice(0, 120) : "Syntax error"));
-    }, 300);
-    return () => clearTimeout(t);
+      const dark = typeof document !== "undefined" && document.documentElement.dataset.theme === "obsidian";
+      void renderCachedDiagramSvg("mermaid", code, dark, "classic")
+        .then((svg) => {
+          if (!alive || !host.current) return;
+          host.current.innerHTML = svg;
+          setErr("");
+        })
+        .catch((e: unknown) => {
+          if (!alive) return;
+          setErr(e instanceof Error ? e.message.slice(0, 140) : "Syntax error");
+        });
+    }, 220);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
   }, [code, open, tab]);
+
+  const handleGenerateAiDiagram = async () => {
+    const prompt = aiDesc.trim();
+    if (!prompt || aiBusy) return;
+    setAiBusy(true);
+    setErr("");
+    try {
+      const raw = await askAI(
+        buildDiagramPrompt(prompt, diagramType),
+        MERMAID_ARCHITECT_SYSTEM,
+        undefined,
+        undefined,
+        { contextMode: "open", includeRefs: false }
+      );
+      let cleaned = sanitizeMermaidCode(raw);
+      if (!cleaned) {
+        setErr("AI returned an empty diagram. Try being more specific.");
+        return;
+      }
+
+      // 1-shot silent Mermaid parse check + automatic self-repair if syntax has an error
+      try {
+        const mermaid = (await import("mermaid")).default;
+        await mermaid.parse(cleaned);
+      } catch (parseErr) {
+        const msg = parseErr instanceof Error ? parseErr.message.slice(0, 160) : "Syntax error";
+        const repairedRaw = await askAI(
+          `Fix the syntax error in this Mermaid diagram while keeping all concepts and labels.\nError: ${msg}\n\n\`\`\`mermaid\n${cleaned}\n\`\`\``,
+          MERMAID_ARCHITECT_SYSTEM,
+          undefined,
+          undefined,
+          { contextMode: "open", includeRefs: false }
+        ).catch(() => "");
+        const repaired = sanitizeMermaidCode(repairedRaw);
+        if (repaired) cleaned = repaired;
+      }
+
+      setCode(cleaned);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to generate diagram.");
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleFixWithAi = async () => {
+    if (aiBusy || !err) return;
+    setAiBusy(true);
+    try {
+      const raw = await askAI(
+        `Fix the syntax error in this Mermaid diagram while keeping all concepts and labels.\nError: ${err}\n\n\`\`\`mermaid\n${code}\n\`\`\``,
+        MERMAID_ARCHITECT_SYSTEM,
+        undefined,
+        undefined,
+        { contextMode: "open", includeRefs: false }
+      );
+      const cleaned = sanitizeMermaidCode(raw);
+      if (cleaned) {
+        setCode(cleaned);
+        setErr("");
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not auto-fix diagram.");
+    } finally {
+      setAiBusy(false);
+    }
+  };
 
   const handleInsertExcalidraw = async () => {
     const api = apiRef.current;
@@ -108,7 +198,7 @@ export function MermaidModal({
   };
 
   const handleInsertMermaid = () => {
-    onInsert("\n```mermaid\n" + code + "\n```\n");
+    onInsert("\n```mermaid\n" + sanitizeMermaidCode(code) + "\n```\n");
     onClose();
   };
 
@@ -120,11 +210,12 @@ export function MermaidModal({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Segmented
             value={tab}
-            onChange={(v) => setTab(v as "sketch" | "excalidraw" | "mermaid")}
+            onChange={(v) => setTab(v as "ai" | "sketch" | "excalidraw" | "mermaid")}
             options={[
-              { value: "sketch", label: "Quick Sketch (SVG)" },
-              { value: "excalidraw", label: "Visual Canvas (Excalidraw)" },
-              { value: "mermaid", label: "Mermaid Templates" },
+              { value: "ai", label: "AI Generate" },
+              { value: "sketch", label: "Quick Sketch" },
+              { value: "excalidraw", label: "Excalidraw" },
+              { value: "mermaid", label: "Mermaid Code" },
             ]}
           />
           {tab === "excalidraw" && (
@@ -134,7 +225,72 @@ export function MermaidModal({
           )}
         </div>
 
-        {tab === "sketch" ? (
+        {tab === "ai" ? (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {DIAGRAM_TYPE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDiagramType(opt.id)}
+                  className={`chip !min-h-7 !px-2.5 text-xs font-bold transition ${
+                    diagramType === opt.id
+                      ? "border-border-strong bg-primary text-on-primary"
+                      : "bg-surface text-muted hover:text-fg"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <input
+                className="input flex-1 text-xs"
+                value={aiDesc}
+                onChange={(e) => setAiDesc(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void handleGenerateAiDiagram();
+                  }
+                }}
+                placeholder="Describe any diagram (e.g. OAuth2 PKCE login flow, TCP 3-way handshake, B-Tree split)…"
+              />
+              <button
+                type="button"
+                disabled={aiBusy || !aiDesc.trim()}
+                onClick={() => void handleGenerateAiDiagram()}
+                className="btn btn-lime btn-sm shrink-0"
+              >
+                {aiBusy ? "Generating…" : "Generate"}
+              </button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <textarea
+                  className="input !min-h-60 font-mono text-xs"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  aria-label="Generated Mermaid source"
+                />
+                {err && (
+                  <button
+                    type="button"
+                    disabled={aiBusy}
+                    onClick={() => void handleFixWithAi()}
+                    className="btn btn-sm self-start border-danger/40 text-danger"
+                  >
+                    {aiBusy ? "Fixing…" : "Auto-fix syntax with AI"}
+                  </button>
+                )}
+              </div>
+              <div className="min-h-60 overflow-auto rounded-[24px] border border-line/30 bg-white p-3 text-ink">
+                <div ref={host} />
+                {err && <p className="mt-2 text-xs text-[var(--danger-text)]">{err}</p>}
+              </div>
+            </div>
+          </div>
+        ) : tab === "sketch" ? (
           <SketchPanel open={open} getBlockRef={sketchBlockRef} />
         ) : tab === "excalidraw" ? (
           <div className="h-[420px] w-full overflow-hidden rounded-2xl border border-line/40 bg-white text-ink">
