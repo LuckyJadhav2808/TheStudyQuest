@@ -277,3 +277,47 @@ export function stabilizeStreamingMarkdown(md: string): string {
   }
   return md;
 }
+
+function normalizeLoopLine(line: string): string {
+  return line
+    .trim()
+    .replace(/^\d+[.)]\s+/, "")
+    .replace(/^[-*•]\s+/, "")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+/** Detects when a small local LLM gets stuck repeating the same line or phrase in a loop. */
+export function detectRepetitionLoop(text: string): boolean {
+  const lines = text
+    .split("\n")
+    .map(normalizeLoopLine)
+    .filter((l) => l.length >= 16);
+
+  if (lines.length >= 4) {
+    const tail = lines.slice(-4);
+    if (tail.every((l) => l === tail[0])) return true;
+  }
+
+  // Catch intra-line word/token stutter (e.g. "Single-Process Single-Process Single-Process Single-Process")
+  const recent = text.slice(-400);
+  if (/(\b[\w-]{4,}(?:\s+[\w-]{4,}){0,2})\s+(?:\1\s+){3,}/i.test(recent)) {
+    return true;
+  }
+  return false;
+}
+
+/** Removes trailing consecutive duplicate lines produced by an LLM repetition loop. */
+export function trimRepetitionTail(text: string): string {
+  const rawLines = text.split("\n");
+  while (rawLines.length >= 2) {
+    const last = normalizeLoopLine(rawLines[rawLines.length - 1]);
+    const prev = normalizeLoopLine(rawLines[rawLines.length - 2]);
+    if (last.length >= 16 && last === prev) {
+      rawLines.pop();
+    } else {
+      break;
+    }
+  }
+  return rawLines.join("\n").trim();
+}

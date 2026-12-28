@@ -4,6 +4,7 @@ import {
   buildContextualPrompt,
   buildDiagramPrompt,
   buildTutorStageInstruction,
+  detectRepetitionLoop,
   extractMermaidCode,
   formatSourceReferences,
   formatTutorHistory,
@@ -14,6 +15,7 @@ import {
   selectActiveMessages,
   stabilizeStreamingMarkdown,
   stripOuterMarkdownFence,
+  trimRepetitionTail,
 } from "./aiPrompting.ts";
 
 test("selectActiveMessages preserves full multi-turn conversation history", () => {
@@ -166,4 +168,30 @@ test("stabilizeStreamingMarkdown hides incomplete diagram fence until closing fe
 
   const complete = "# Overview\n\n```mermaid\nflowchart TD\n  A --> B\n```\n\nDone.";
   assert.equal(stabilizeStreamingMarkdown(complete), complete);
+});
+
+test("detectRepetitionLoop catches repeated numbered lines and repeated phrases", () => {
+  const loopedLines = [
+    "1. Batch OS",
+    "2. Time-sharing OS",
+    "3. Single-User Single-Process Single-Process Single-Process OS",
+    "4. Single-User Single-Process Single-Process Single-Process OS",
+    "5. Single-User Single-Process Single-Process Single-Process OS",
+    "6. Single-User Single-Process Single-Process Single-Process OS",
+  ].join("\n");
+  assert.equal(detectRepetitionLoop(loopedLines), true);
+
+  const normal = [
+    "## Types of OS",
+    "- Batch OS",
+    "- Time-sharing OS",
+    "- Real-time OS",
+    "- Distributed OS",
+  ].join("\n");
+  assert.equal(detectRepetitionLoop(normal), false);
+
+  const trimmed = trimRepetitionTail(loopedLines);
+  assert.ok(trimmed.includes("1. Batch OS"));
+  assert.ok(trimmed.includes("2. Time-sharing OS"));
+  assert.ok(!trimmed.includes("6. Single-User"));
 });

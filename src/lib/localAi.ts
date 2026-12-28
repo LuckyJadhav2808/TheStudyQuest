@@ -1,5 +1,5 @@
 "use client";
-import { DEFAULT_CHAT_SYSTEM, NOTE_AUTHOR_SYSTEM } from "./aiPrompting";
+import { DEFAULT_CHAT_SYSTEM, detectRepetitionLoop, NOTE_AUTHOR_SYSTEM, trimRepetitionTail } from "./aiPrompting";
 import { loadLlmRouterConfig } from "./llm-router";
 import { extractTopics } from "./localNlp";
 
@@ -94,7 +94,11 @@ export async function streamLocalAi(
       keep_alive: "10m",
       options: {
         num_ctx: opts.numCtx ?? numCtx,
-        temperature: opts.temperature ?? 0.4,
+        temperature: opts.temperature ?? 0.5,
+        top_p: 0.9,
+        repeat_penalty: 1.18,
+        repeat_last_n: 128,
+        num_predict: 2048,
       },
       messages,
     }),
@@ -130,6 +134,13 @@ export async function streamLocalAi(
         const piece = parsed.message?.content;
         if (piece) {
           full += piece;
+          if (full.length > 180 && detectRepetitionLoop(full)) {
+            await reader.cancel().catch(() => undefined);
+            const cleaned = trimRepetitionTail(full);
+            opts.onChunk?.(cleaned);
+            opts.onProgress?.(100, "Stopped repetition loop");
+            return cleaned;
+          }
           opts.onChunk?.(full);
         }
         if (parsed.done) {

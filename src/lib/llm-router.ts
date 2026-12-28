@@ -361,7 +361,14 @@ async function callProvider(
       model: slot.model || "qwen2.5:1.5b",
       stream: wantsStream,
       keep_alive: "10m",
-      options: { num_ctx: cfg.ollamaNumCtx ?? 8192, temperature: jsonMode ? 0.2 : 0.4 },
+      options: {
+        num_ctx: cfg.ollamaNumCtx ?? 8192,
+        temperature: jsonMode ? 0.2 : 0.5,
+        top_p: 0.9,
+        repeat_penalty: 1.18,
+        repeat_last_n: 128,
+        num_predict: 2048,
+      },
       ...(jsonMode ? { format: "json" } : {}),
       messages: [
         { role: "system", content: system },
