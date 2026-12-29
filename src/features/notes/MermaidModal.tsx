@@ -13,6 +13,7 @@ import {
   type MermaidDiagramType,
 } from "@/lib/aiPrompting";
 import { renderCachedDiagramSvg } from "@/lib/diagramCache";
+import { convertMermaidToExcalidraw } from "@/lib/mermaidToExcalidraw";
 import { SketchPanel } from "./SketchModal";
 
 const MERMAID_TEMPLATES: { label: string; code: string }[] = [
@@ -68,6 +69,8 @@ export function MermaidModal({
   const host = useRef<HTMLDivElement>(null);
   const [exMod, setExMod] = useState<ExcalidrawModule | null>(null);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const pendingSceneRef = useRef<{ elements: readonly Record<string, unknown>[]; files?: Record<string, unknown> } | null>(null);
+  const [canvasBusy, setCanvasBusy] = useState(false);
   const sketchBlockRef = useRef<(() => string) | null>(null);
 
   useEffect(() => {
@@ -197,6 +200,35 @@ export function MermaidModal({
     onClose();
   };
 
+  const handleEditInCanvas = async () => {
+    if (canvasBusy) return;
+    setCanvasBusy(true);
+    setErr("");
+    try {
+      const scene = await convertMermaidToExcalidraw(code);
+      pendingSceneRef.current = { elements: scene.elements, files: scene.files };
+      setTab("excalidraw");
+      if (apiRef.current) {
+        apiRef.current.updateScene({
+          elements: scene.elements as never,
+        });
+        if (scene.files) {
+          apiRef.current.addFiles(Object.values(scene.files) as never);
+        }
+        apiRef.current.scrollToContent(scene.elements as never, { fitToContent: true });
+        pendingSceneRef.current = null;
+      }
+    } catch (e) {
+      setErr(
+        e instanceof Error
+          ? `Could not convert to Excalidraw: ${e.message.slice(0, 140)}`
+          : "This Mermaid diagram type cannot be converted to Excalidraw yet."
+      );
+    } finally {
+      setCanvasBusy(false);
+    }
+  };
+
   const handleInsertMermaid = () => {
     onInsert("\n```mermaid\n" + sanitizeMermaidCode(code) + "\n```\n");
     onClose();
@@ -283,6 +315,14 @@ export function MermaidModal({
                     {aiBusy ? "Fixing…" : "Auto-fix syntax with AI"}
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={canvasBusy || !code.trim()}
+                  onClick={() => void handleEditInCanvas()}
+                  className="btn btn-sm self-start bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]"
+                >
+                  {canvasBusy ? "Converting…" : "Edit in Canvas (Excalidraw)"}
+                </button>
               </div>
               <div className="min-h-60 overflow-auto rounded-[24px] border border-line/30 bg-white p-3 text-ink">
                 <div ref={host} />
@@ -298,6 +338,15 @@ export function MermaidModal({
               <ExcalidrawComp
                 excalidrawAPI={(api) => {
                   apiRef.current = api;
+                  const pending = pendingSceneRef.current;
+                  if (pending) {
+                    setTimeout(() => {
+                      api.updateScene({ elements: pending.elements as never });
+                      if (pending.files) api.addFiles(Object.values(pending.files) as never);
+                      api.scrollToContent(pending.elements as never, { fitToContent: true });
+                      pendingSceneRef.current = null;
+                    }, 80);
+                  }
                 }}
                 UIOptions={{
                   canvasActions: {
@@ -339,6 +388,14 @@ export function MermaidModal({
                 <p className="text-[11px] text-muted">
                   Tip: Use <code className="font-mono">&lt;br/&gt;</code> inside quotes for multiline node labels.
                 </p>
+                <button
+                  type="button"
+                  disabled={canvasBusy || !code.trim()}
+                  onClick={() => void handleEditInCanvas()}
+                  className="btn btn-sm self-start bg-[var(--domain-notes-tint)] text-[var(--domain-notes-text)]"
+                >
+                  {canvasBusy ? "Converting…" : "Edit in Canvas (Excalidraw)"}
+                </button>
               </div>
               <div className="min-h-64 overflow-auto rounded-[24px] border border-line/30 bg-white p-3 text-ink">
                 <div ref={host} />

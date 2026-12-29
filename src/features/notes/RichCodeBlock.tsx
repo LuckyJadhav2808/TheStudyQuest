@@ -1,13 +1,18 @@
 "use client";
 import { CodeBlockLowlight } from "@tiptap/extension-code-block-lowlight";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
-import { ArrowsOutSimple, Check, Code, Copy, Graph, Sparkle, X } from "@phosphor-icons/react";
+import { useRouter } from "next/navigation";
+import { ArrowsOutSimple, Check, Code, Copy, Graph, PencilSimple, Sparkle, X } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
+import { whiteboardsRepo } from "@/core/repos";
+import { strobiSay } from "@/features/strobi/toast";
 import { askAI } from "@/lib/aiClient";
 import { MERMAID_ARCHITECT_SYSTEM, sanitizeMermaidCode } from "@/lib/aiPrompting";
 import { mountMarkmap, normalizeDiagramLang, renderCachedDiagramSvg, type MermaidLook } from "@/lib/diagramCache";
+import { convertMermaidToExcalidraw } from "@/lib/mermaidToExcalidraw";
 
 function RichCodeBlockView({ node, editor, getPos }: NodeViewProps) {
+  const router = useRouter();
   const language = (node.attrs.language as string | undefined) ?? "";
   const diagKind = normalizeDiagramLang(language);
   const code = node.textContent;
@@ -15,6 +20,7 @@ function RichCodeBlockView({ node, editor, getPos }: NodeViewProps) {
   const [look, setLook] = useState<MermaidLook>("classic");
   const [expanded, setExpanded] = useState(false);
   const [repairing, setRepairing] = useState(false);
+  const [canvasBusy, setCanvasBusy] = useState(false);
   const [svg, setSvg] = useState<string>("");
   const [err, setErr] = useState<string>("");
   const [copied, setCopied] = useState(false);
@@ -93,6 +99,30 @@ function RichCodeBlockView({ node, editor, getPos }: NodeViewProps) {
     }
   };
 
+  const handleEditInCanvas = async () => {
+    if (canvasBusy || diagKind !== "mermaid") return;
+    setCanvasBusy(true);
+    try {
+      const scene = await convertMermaidToExcalidraw(code);
+      const firstLine = code.trim().split("\n")[0]?.slice(0, 28) || "Diagram";
+      const created = await whiteboardsRepo.add({
+        name: `Canvas: ${firstLine}`,
+        data: scene.json,
+      });
+      strobiSay("Converted diagram to editable Excalidraw board", "tip");
+      router.push(`/whiteboard?id=${encodeURIComponent(created.id)}`);
+    } catch (e) {
+      strobiSay(
+        e instanceof Error
+          ? `Could not convert to Excalidraw: ${e.message.slice(0, 80)}`
+          : "This Mermaid type cannot be converted to Excalidraw yet.",
+        "error"
+      );
+    } finally {
+      setCanvasBusy(false);
+    }
+  };
+
   if (diagKind) {
     return (
       <NodeViewWrapper className="my-3 overflow-hidden rounded-2xl border border-line/50 bg-surface">
@@ -106,14 +136,26 @@ function RichCodeBlockView({ node, editor, getPos }: NodeViewProps) {
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             {diagKind === "mermaid" && !showCode && (
-              <button
-                type="button"
-                onClick={() => setLook((v) => (v === "classic" ? "handDrawn" : "classic"))}
-                title="Switch diagram style between crisp Classic and hand-drawn Sketch"
-                className="inline-flex items-center gap-1 rounded-full border border-line/60 bg-surface px-2.5 py-0.5 text-[11px] font-bold text-fg hover:border-border-strong transition"
-              >
-                {look === "classic" ? "Sketch" : "Classic"}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={canvasBusy}
+                  onClick={() => void handleEditInCanvas()}
+                  title="Convert this Mermaid diagram into an editable Excalidraw whiteboard"
+                  className="inline-flex items-center gap-1 rounded-full border border-line/60 bg-[var(--domain-notes-tint)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--domain-notes-text)] hover:border-border-strong transition disabled:opacity-50"
+                >
+                  <PencilSimple size={11} />
+                  {canvasBusy ? "Converting…" : "Edit in Canvas"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLook((v) => (v === "classic" ? "handDrawn" : "classic"))}
+                  title="Switch diagram style between crisp Classic and hand-drawn Sketch"
+                  className="inline-flex items-center gap-1 rounded-full border border-line/60 bg-surface px-2.5 py-0.5 text-[11px] font-bold text-fg hover:border-border-strong transition"
+                >
+                  {look === "classic" ? "Sketch" : "Classic"}
+                </button>
+              </>
             )}
             {svg && !showCode && diagKind !== "markmap" && (
               <button

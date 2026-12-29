@@ -24,6 +24,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@excalidraw/excalidraw": "^0.18.1",
+    "@excalidraw/mermaid-to-excalidraw": "^3.6.0",
     "@formkit/auto-animate": "^0.11.0",
     "@heyputer/puter.js": "^2.6.5",
     "@hookform/resolvers": "^7.0.9",

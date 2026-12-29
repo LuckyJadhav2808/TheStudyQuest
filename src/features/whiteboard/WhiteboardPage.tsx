@@ -1,6 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { useQueryState } from "nuqs";
+import { useEffect } from "react";
 import { Plus, Trash } from "@phosphor-icons/react";
 import { Panels } from "@/components/shell/Panels";
 import { Card, CardTitle, Skeleton, PageFrame } from "@/components/ui/misc";
@@ -12,7 +13,7 @@ const Board = dynamic(() => import("./ExcalidrawBoard"), { ssr: false, loading: 
 export function WhiteboardPage() {
   const boards = useRows(whiteboardsRepo);
   const s = useSettings();
-  const [id, setId] = useState<string | null>(null);
+  const [id, setId] = useQueryState("id");
   useEffect(() => { if (boards && boards.length === 0) void whiteboardsRepo.add({ name: "Board 1", data: "" }); }, [boards]);
   if (!boards) return <PageFrame title="Whiteboard" subtitle="Loading"><Skeleton className="flex-1" /></PageFrame>;
   const cur = boards.find((b) => b.id === id) ?? boards[0];
